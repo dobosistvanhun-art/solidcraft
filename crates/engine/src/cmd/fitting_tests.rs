@@ -121,6 +121,31 @@ fn a_drawing_shows_a_fitting_pieces_flat_pattern() {
     let frame = r["views"].as_array().into_iter().flatten().find(|x| x["id"] == view).cloned().unwrap_or_default();
     let (x0, x1) = (frame["min"][0].as_f64().unwrap_or(0.0), frame["max"][0].as_f64().unwrap_or(0.0));
     assert!(((x1 - x0) - width).abs() < 0.5, "the view is the pattern's width at 1:1: {frame}");
+    // All the pieces put one after another, with no place given: side by side, none on another,
+    // and with no lines marked inside them (they read as bend lines on a rolled piece).
+    let id = run(&mut s, "drawing.create", json!({"name": "All", "size": "A1", "scale": "1:2", "views": "none"}))["drawing"].as_u64().unwrap_or(0);
+    let all = run(&mut s, "fitting.patterns", json!({}));
+    for piece in all["pieces"].as_array().into_iter().flatten() {
+        run(&mut s, "drawing.view.flat", json!({"drawing": id, "body": piece["body"]}));
+    }
+    let r = run(&mut s, "drawing.render", json!({"drawing": id}));
+    let frames: Vec<[f64; 4]> = r["views"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| {
+            [0, 1]
+                .map(|k| v["min"][k].as_f64().unwrap_or(0.0))
+                .into_iter()
+                .chain([0, 1].map(|k| v["max"][k].as_f64().unwrap_or(0.0)))
+                .collect::<Vec<_>>()
+        })
+        .map(|f| [f[0], f[1], f[2], f[3]])
+        .collect();
+    assert_eq!(frames.len(), 2, "{}", r["views"]);
+    let (a, b) = (frames[0], frames[1]);
+    assert!(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1], "the pieces overlap: {frames:?}");
+    assert!(!r["prims"].as_array().into_iter().flatten().any(|p| p["style"] == "chain"), "no marked lines on the sheet");
 }
 
 /// A DN 50 PN 16 plate flange (EN 1092-1 type 01): 165 across, 4 holes of 18 on a 125 circle, a

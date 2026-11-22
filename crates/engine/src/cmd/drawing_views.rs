@@ -855,7 +855,7 @@ pub(crate) fn fitting_piece(s: &crate::Session, body: &str) -> Option<solidcraft
 }
 
 /// A pipe fitting piece's flat pattern as a view, about its middle: the outline and the
-/// opening (visible lines, their points to dimension to) and the marked lines (chain lines).
+/// opening (visible lines, their points to dimension to).
 fn fitting_view(body: &str, pat: &solidcraft_doc::fitting::Pattern) -> Result<ViewGeom, String> {
     let all = pat.outline.iter().chain(pat.holes.iter().flatten());
     let (lo, hi) = all.fold((Vec2::new(f64::INFINITY, f64::INFINITY), Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY)), |(lo, hi), p| {
@@ -885,9 +885,9 @@ fn fitting_view(body: &str, pat: &solidcraft_doc::fitting::Pattern) -> Result<Vi
             points.push(PickPoint { at: a - c, kind: "end", hidden: false });
         }
     }
-    for (a, b) in &pat.marks {
-        lines.push((*a - c, *b - c, Style::Chain));
-    }
+    // The pattern's marked lines (an elbow's generators, the lines to roll by) stay off the
+    // sheet: in the outline they read as bend lines, which a rolled piece has none of. The
+    // DXF of the piece keeps them on their own layer.
     Ok(ViewGeom { basis, lines, snaps, marks: Vec::new(), axes: Vec::new(), notes: Vec::new(), points, edges, section: None })
 }
 

@@ -1101,7 +1101,38 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
         drag_shift = [to_at[0] - at0[0], to_at[1] - at0[1]];
         drag_guides = (gx, gy);
     }
+    // Lines that join end to end in one style are painted as one path: a curve's many short
+    // segments (a pipe fitting's flat pattern) each under a pixel long faded out one by one when
+    // zoomed out, and the outline was lost.
+    let mut path: (Vec<Pos2>, &str) = (Vec::new(), "");
+    let paint_path = |painter: &egui::Painter, (pts, style): &(Vec<Pos2>, &str)| {
+        if pts.len() < 2 {
+            return;
+        }
+        // On screen a line keeps a slim width at any zoom (the paper's 0.5 / 0.25 / 0.7 mm grew
+        // into thick bands when zoomed in); the PDF and print keep the paper's widths.
+        let width = match *style {
+            "visible" => px(0.5).clamp(1.0, 2.0),
+            "wide" => px(0.7).clamp(1.4, 2.6),
+            _ => px(0.25).clamp(0.6, 1.0),
+        };
+        let stroke = Stroke::new(width, ink);
+        match *style {
+            "hidden" => painter.extend(egui::Shape::dashed_line(pts, stroke, px(3.0), px(1.5))),
+            "chain" => painter.extend(egui::Shape::dashed_line(pts, stroke, px(12.0), px(2.0))),
+            _ if pts.len() == 2 => {
+                painter.line_segment([pts[0], pts[1]], stroke);
+            }
+            _ => {
+                painter.add(egui::Shape::line(pts.clone(), stroke));
+            }
+        }
+    };
     for p in v["prims"].as_array().into_iter().flatten() {
+        if p["type"].as_str() != Some("line") {
+            paint_path(painter, &path);
+            path.0.clear();
+        }
         match p["type"].as_str() {
             Some("line") => {
                 let (Some(a), Some(b)) = (read2(&p["a"]), read2(&p["b"])) else { continue };
@@ -1110,21 +1141,12 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
                     continue;
                 }
                 let style = p["style"].as_str().unwrap_or("thin");
-                // On screen a line keeps a slim width at any zoom (the paper's 0.5 / 0.25 / 0.7 mm grew
-                // into thick bands when zoomed in); the PDF and print keep the paper's widths.
-                let width = match style {
-                    "visible" => px(0.5).clamp(1.0, 2.0),
-                    "wide" => px(0.7).clamp(1.4, 2.6),
-                    _ => px(0.25).clamp(0.6, 1.0),
-                };
-                let stroke = Stroke::new(width, ink);
-                match style {
-                    "hidden" => painter.extend(egui::Shape::dashed_line(&[a, b], stroke, px(3.0), px(1.5))),
-                    "chain" => painter.extend(egui::Shape::dashed_line(&[a, b], stroke, px(12.0), px(2.0))),
-                    _ => {
-                        painter.line_segment([a, b], stroke);
-                    }
+                let joins = path.1 == style && path.0.last().is_some_and(|l| l.distance(a) < 0.01);
+                if !joins {
+                    paint_path(painter, &path);
+                    path = (vec![a], style);
                 }
+                path.0.push(b);
             }
             Some("fill") => {
                 let pts: Vec<Pos2> = p["points"].as_array().into_iter().flatten().filter_map(read2).map(to).collect();
@@ -1154,6 +1176,7 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
             _ => {}
         }
     }
+    paint_path(painter, &path);
     // The selected view's frame, a dragged one where it will go (with the views it takes along):
     // red where it would be over another view or out of the frame.
     let mut warning: Option<&'static str> = None;

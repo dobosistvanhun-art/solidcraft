@@ -433,14 +433,54 @@ fn view_flat(s: &mut Session, p: &Value) -> Result<Value> {
         let sh = dv::flat_sheet(&st, &d, &body).map_err(|e| bad(cmd, e))?;
         sh.flat_regions().map_err(|e| bad(cmd, e.to_string()))?;
     }
-    // Default place: below the views there are, else the middle of the free area.
-    let at = |s: &Session, d: &Drawing| -> [f64; 2] {
+    // Default place: the first free spot of the free area big enough for it (so a fitting's
+    // pieces put one after another lie side by side, not on each other); with none, below the
+    // views there are, else the middle of the free area.
+    let kind = ViewKind::Flat { body };
+    let probe = kind.clone();
+    let at = move |s: &Session, d: &Drawing| -> [f64; 2] {
         let (x0, y0, x1, y1) = area(d);
+        if let Some(at) = free_spot(s, d, probe) {
+            return at;
+        }
         let drawn = dv::draw(s, d);
         let low = drawn.views.iter().map(|v| v.min.y).fold(f64::INFINITY, f64::min);
         if low.is_finite() && low - 40.0 > y0 { [(x0 + x1) / 2.0, (y0 + low) / 2.0] } else { [(x0 + x1) / 2.0, (y0 + y1) / 2.0] }
     };
-    add_view(s, p, cmd, ViewKind::Flat { body }, at, false)
+    add_view(s, p, cmd, kind, at, false)
+}
+
+/// Where a view of `kind` fits in the free area clear of the views there are (10 mm apart),
+/// trying the top left first, row by row: its centre, or `None` when it fits nowhere.
+fn free_spot(s: &Session, d: &Drawing, kind: ViewKind) -> Option<[f64; 2]> {
+    const GAP: f64 = 10.0;
+    const STEP: f64 = 5.0;
+    let (x0, y0, x1, y1) = area(d);
+    let mut probe = d.clone();
+    let id = probe.take_id();
+    probe.views.push(DrawView { id, kind, at: [0.0, 0.0], scale: None, label: String::new(), hidden: false, free: false });
+    let drawn = dv::draw(s, &probe);
+    let me = drawn.views.iter().find(|v| v.id == id)?;
+    // The frame about the view's place (its place need not be its frame's middle).
+    let (lo, hi) = (me.min, me.max);
+    let taken: Vec<(Vec2, Vec2)> = drawn.views.iter().filter(|v| v.id != id).map(|v| (v.min, v.max)).collect();
+    let (w, h) = (hi.x - lo.x, hi.y - lo.y);
+    if !(w.is_finite() && h.is_finite()) || w > x1 - x0 || h > y1 - y0 {
+        return None;
+    }
+    let mut top = y1;
+    while top - h >= y0 {
+        let mut left = x0;
+        while left + w <= x1 {
+            let clear = taken.iter().all(|(a, b)| left + w + GAP <= a.x || b.x + GAP <= left || top + GAP <= a.y || b.y + GAP <= top - h);
+            if clear {
+                return Some([left - lo.x, top - hi.y]);
+            }
+            left += STEP;
+        }
+        top -= STEP;
+    }
+    None
 }
 
 /// Where a new view goes next to `parent` on `side` (a gap of 25 mm past the parent's frame).

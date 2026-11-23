@@ -2853,6 +2853,17 @@ fn tapped_and_clearance_holes() {
     assert!(rel(v2 - volume(&mut s), PI * 2.15 * 2.15 * 10.0) < 1e-3);
     assert!(s.execute("solid.hole", &json!({"position": [20, 25, 10], "clearance": "M7"})).is_err());
     assert!(s.execute("solid.hole", &json!({"position": [20, 25, 10]})).is_err());
+    // A counterbored clearance hole with no counterbore given sinks the screw's head:
+    // M5 normal Ø5.5 through 10, counterbore Ø10 × 5.4 (ISO 4762, DIN 974-1).
+    let v3 = volume(&mut s);
+    run(&mut s, "solid.hole", json!({"position": [20, 25, 10], "clearance": "M5", "type": "counterbore"}));
+    let want = PI * 2.75 * 2.75 * (10.0 - 5.4) + PI * 5.0 * 5.0 * 5.4;
+    assert!(rel(v3 - volume(&mut s), want) < 1e-3, "{}", v3 - volume(&mut s));
+    // given sizes win; a size past the table needs them
+    let v4 = volume(&mut s);
+    run(&mut s, "solid.hole", json!({"position": [5, 5, 10], "clearance": "M3", "type": "counterbore", "cb_diameter": 7, "cb_depth": 2}));
+    assert!(rel(v4 - volume(&mut s), PI * 1.7 * 1.7 * 8.0 + PI * 3.5 * 3.5 * 2.0) < 1e-3);
+    assert!(s.execute("solid.hole", &json!({"position": [35, 25, 10], "clearance": "M2", "type": "counterbore"})).is_err());
 }
 
 /// In an inch design, a bare length typed into a feature means inches (stored with the unit);

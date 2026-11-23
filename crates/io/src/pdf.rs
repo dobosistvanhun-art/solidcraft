@@ -1,4 +1,5 @@
-//! A vector PDF of one page (PDF 1.4, from the public specification): lines with widths and
+//! A vector PDF of one page or several (PDF 1.4, from the public specification), each its own
+//! paper size: lines with widths and
 //! dash patterns, filled polygons and single lines of text in the standard Helvetica font
 //! (WinAnsi, with ő ű Ő Ű added through the font's Differences), in millimetres from the page's
 //! lower left corner. Nothing is embedded, so the files are small and print at any size.
@@ -98,8 +99,65 @@ fn escape(bytes: &[u8]) -> String {
     s
 }
 
+/// A page of a PDF: its paper size (mm) and what it holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PdfPage {
+    pub width: f64,
+    pub height: f64,
+    pub items: Vec<PdfItem>,
+}
+
 /// The PDF of a page `width` × `height` mm holding `items`; `title` goes in its properties.
 pub fn write_pdf(width: f64, height: f64, items: &[PdfItem], title: &str) -> Vec<u8> {
+    write_pdf_pages(&[PdfPage { width, height, items: items.to_vec() }], title)
+}
+
+/// The PDF of `pages` in order, each at its own true size; `title` goes in its properties. No
+/// pages make one empty A4 page (a PDF has at least one).
+pub fn write_pdf_pages(pages: &[PdfPage], title: &str) -> Vec<u8> {
+    let blank = [PdfPage { width: 210.0, height: 297.0, items: Vec::new() }];
+    let pages = if pages.is_empty() { &blank[..] } else { pages };
+    // Objects: 1 catalog, 2 pages, 3 the font, then each page and its contents, then the info.
+    let kids: Vec<String> = (0..pages.len()).map(|i| format!("{} 0 R", 4 + 2 * i)).collect();
+    let mut objs: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), pages.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding \
+         /Differences [213 /Ohungarumlaut 219 /Uhungarumlaut 245 /ohungarumlaut 251 /uhungarumlaut] >> >>"
+            .into(),
+    ];
+    for (i, page) in pages.iter().enumerate() {
+        let c = page_content(&page.items);
+        let (pw, ph) = (page.width * MM, page.height * MM);
+        objs.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
+            n(pw),
+            n(ph),
+            5 + 2 * i
+        ));
+        objs.push(format!("<< /Length {} >>\nstream\n{}endstream", c.len(), c));
+    }
+    let title_bytes: Vec<u8> = title.chars().take(200).map(win_ansi).collect();
+    objs.push(format!("<< /Title ({}) /Producer (SolidCraft) >>", escape(&title_bytes)));
+    let mut out: Vec<u8> = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();
+    let mut offsets = Vec::with_capacity(objs.len());
+    for (i, o) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, o).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size {} /Root 1 0 R /Info {} 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1, objs.len()).as_bytes(),
+    );
+    out
+}
+
+/// A page's content stream: millimetres, round caps and joins, black.
+fn page_content(items: &[PdfItem]) -> String {
     let mut c = String::new();
     c.push_str(&format!("{MM:.6} 0 0 {MM:.6} 0 0 cm\n1 J 1 j 0 G 0 g\n"));
     let mut last: Option<(String, String)> = None;
@@ -157,33 +215,7 @@ pub fn write_pdf(width: f64, height: f64, items: &[PdfItem], title: &str) -> Vec
             }
         }
     }
-    let (pw, ph) = (width * MM, height * MM);
-    let mut objs: Vec<String> = vec![
-        "<< /Type /Catalog /Pages 2 0 R >>".into(),
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
-        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>", n(pw), n(ph)),
-        format!("<< /Length {} >>\nstream\n{}endstream", c.len(), c),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding \
-         /Differences [213 /Ohungarumlaut 219 /Uhungarumlaut 245 /ohungarumlaut 251 /uhungarumlaut] >> >>"
-            .into(),
-    ];
-    let title_bytes: Vec<u8> = title.chars().take(200).map(win_ansi).collect();
-    objs.push(format!("<< /Title ({}) /Producer (SolidCraft) >>", escape(&title_bytes)));
-    let mut out: Vec<u8> = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();
-    let mut offsets = Vec::with_capacity(objs.len());
-    for (i, o) in objs.iter().enumerate() {
-        offsets.push(out.len());
-        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, o).as_bytes());
-    }
-    let xref = out.len();
-    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
-    for o in offsets {
-        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
-    }
-    out.extend_from_slice(
-        format!("trailer\n<< /Size {} /Root 1 0 R /Info {} 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1, objs.len()).as_bytes(),
-    );
-    out
+    c
 }
 
 #[cfg(test)]
@@ -217,5 +249,29 @@ mod tests {
         }
         assert!(!text.contains("NaN"));
         assert!((text_width("MW", 10.0) - 17.77).abs() < 0.01);
+    }
+
+    /// Two sheets of a drawing, A3 and A4, are the two pages of one PDF, each at its own size,
+    /// in order; every object is where the cross-reference table says.
+    #[test]
+    fn sheets_are_the_pages_of_one_pdf() {
+        let line = |y| PdfItem::Line { a: Vec2::new(10.0, y), b: Vec2::new(100.0, y), width: 0.5, dash: vec![] };
+        let pages =
+            [PdfPage { width: 420.0, height: 297.0, items: vec![line(10.0)] }, PdfPage { width: 210.0, height: 297.0, items: vec![line(20.0)] }];
+        let pdf = write_pdf_pages(&pages, "Lapok");
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/Kids [4 0 R 6 0 R] /Count 2"), "{text}");
+        let a3 = text.find("/MediaBox [0 0 1190.551 841.89]").unwrap();
+        let a4 = text.find("/MediaBox [0 0 595.276 841.89]").unwrap();
+        assert!(a3 < a4, "in the order given");
+        let xref = text.rfind("startxref\n").map(|i| &text[i + 10..]).and_then(|t| t.lines().next()).and_then(|l| l.parse::<usize>().ok()).unwrap();
+        let table = String::from_utf8_lossy(&pdf[xref..]).to_string();
+        for i in 1..=8 {
+            let off: usize = table.lines().nth(2 + i).unwrap()[..10].parse().unwrap();
+            assert!(pdf[off..].starts_with(format!("{i} 0 obj").as_bytes()), "object {i}");
+        }
+        // no pages: one empty A4 page, still a PDF
+        let empty = String::from_utf8_lossy(&write_pdf_pages(&[], "")).to_string();
+        assert!(empty.contains("/Count 1") && empty.contains("/MediaBox [0 0 595.276 841.89]"));
     }
 }

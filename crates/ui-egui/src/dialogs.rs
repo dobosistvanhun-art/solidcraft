@@ -5219,8 +5219,15 @@ fn dialog_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, S
             let mut out = Vec::new();
             for place in places {
                 let mut params = place;
-                if !opts.tapped {
-                    params["diameter"] = json!(diameter);
+                // A clearance hole goes by its bolt size and fit; the engine sizes it from ISO 273.
+                let clearance = d.extra.get("clearance").and_then(Value::as_str).filter(|_| !opts.tapped);
+                match clearance {
+                    Some(size) => {
+                        params["clearance"] = json!(size);
+                        params["fit"] = d.extra.get("fit").cloned().unwrap_or_else(|| json!("normal"));
+                    }
+                    None if !opts.tapped => params["diameter"] = json!(diameter),
+                    None => {}
                 }
                 params["type"] = json!(ty);
                 if to_object_on(&d.inputs) {
@@ -5245,7 +5252,11 @@ fn dialog_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, S
                         params["handedness"] = json!(opts.handedness);
                     }
                 }
+                // A counterbore for the screw's head is left to the engine's table (ISO 4762).
+                let head = clearance.is_some_and(|c| solidcraft_engine::doc::screw_holes::head_counterbore(c).is_some())
+                    && d.extra.get("head").and_then(Value::as_bool).unwrap_or(true);
                 match *kind {
+                    1 if head => {}
                     1 => {
                         params["cb_diameter"] = json!(cb_diameter);
                         params["cb_depth"] = json!(cb_depth);

@@ -540,7 +540,7 @@ pub(super) fn rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog, ui: 
                 feature_pattern_alignment_row(ui, &mut d.extra, 0);
             }
         }
-        Kind::Hole { kind, opts, .. } => {
+        Kind::Hole { kind, opts, diameter, cb_diameter, cb_depth, .. } => {
             let doc = &app.session.doc;
             let eval = |e: &str, k| doc.eval(e, k).ok();
             // Each option shows the hole it makes while hovered (dialogs_hole::preview).
@@ -572,11 +572,23 @@ pub(super) fn rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog, ui: 
             form_row(ui, "Hole Type", |ui| {
                 ui_kit::dropdown_previews(ui, "hole_kind", kind, &HOLE_LABELS, |ui, i| preview(ui, Choice::Type(i)));
             });
+            // Simple, a clearance hole for a bolt (ISO 273), or tapped.
             form_row(ui, "Hole Tap Type", |ui| {
-                let mut tap = usize::from(opts.tapped);
-                ui_kit::dropdown_previews(ui, "hole_tap", &mut tap, &["Simple", "Tapped"], |ui, i| preview(ui, Choice::Tapped(i == 1)));
-                opts.tapped = tap == 1;
+                let now = if opts.tapped { 2 } else { usize::from(d.extra.contains_key("clearance")) };
+                let mut tap = now;
+                ui_kit::dropdown_previews(ui, "hole_tap", &mut tap, &["Simple", "ui.hole_clearance", "Tapped"], |ui, i| {
+                    preview(ui, Choice::Tapped(i == 2))
+                });
+                opts.tapped = tap == 2;
+                if tap == 1 {
+                    d.extra.entry("clearance").or_insert_with(|| json!("M6"));
+                } else {
+                    d.extra.remove("clearance");
+                }
             });
+            if let Some(size) = d.extra.get("clearance").and_then(Value::as_str).map(str::to_string) {
+                enter |= crate::dialogs_hole::clearance_rows(ui, &mut d.extra, &size, *kind, diameter, cb_diameter, cb_depth);
+            }
             if opts.tapped {
                 enter |= crate::dialogs_thread::hole_rows(ui, &app.session.doc, &mut opts.thread, &mut opts.custom_thread);
                 ui_kit::checkbox_grid(ui, &mut [("Full thread depth", &mut opts.thread_full_depth)], 1);

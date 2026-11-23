@@ -434,6 +434,53 @@ fn paint(p: &egui::Painter, pic: Rect, s: &Section, slots: &[(Dim, Rect, bool)])
     }
 }
 
+/// A clearance hole's rows: the bolt size and the fit (ISO 273), and with a counterbore whether
+/// it takes the screw's head (ISO 4762, DIN 974-1). The hole's own sizes follow the tables, so
+/// its section and fields show what will be drilled. Whether Enter was pressed (never: these are
+/// choices).
+pub(crate) fn clearance_rows(
+    ui: &mut egui::Ui,
+    extra: &mut serde_json::Map<String, serde_json::Value>,
+    size: &str,
+    kind: usize,
+    diameter: &mut String,
+    cb_diameter: &mut String,
+    cb_depth: &mut String,
+) -> bool {
+    use serde_json::{Value, json};
+    use solidcraft_engine::doc::screw_holes as sh;
+    let sizes = sh::clearance_sizes();
+    let names: Vec<&str> = sizes.iter().map(String::as_str).collect();
+    let mut i = sizes.iter().position(|s| s == size).unwrap_or(0);
+    crate::ui_kit::choice_row(ui, "ui.hole_screw_size", "hole_screw", &mut i, &names);
+    let size = sizes.get(i).cloned().unwrap_or_else(|| size.to_string());
+    extra.insert("clearance".into(), json!(size));
+    let fit_now = extra.get("fit").and_then(Value::as_str).unwrap_or("normal").to_string();
+    let mut f = sh::FITS.iter().position(|x| *x == fit_now).unwrap_or(1);
+    crate::ui_kit::choice_row(ui, "ui.hole_fit", "hole_fit", &mut f, &["ui.hole_fit_close", "ui.hole_fit_normal", "ui.hole_fit_loose"]);
+    let fit = sh::FITS.get(f).copied().unwrap_or("normal");
+    extra.insert("fit".into(), json!(fit));
+    if let Some(d) = sh::clearance_diameter(&size, fit) {
+        *diameter = format!("{d} mm");
+    }
+    if kind == 1 {
+        let head = sh::head_counterbore(&size);
+        let mut on = head.is_some() && extra.get("head").and_then(Value::as_bool).unwrap_or(true);
+        crate::ui_kit::row(ui, "ui.hole_head_counterbore", |ui| {
+            ui.add_enabled_ui(head.is_some(), |ui| {
+                if crate::ui_kit::checkbox(ui, "", &mut on).changed() {
+                    extra.insert("head".into(), json!(on));
+                }
+            });
+        });
+        if let (true, Some((cb, depth))) = (on, head) {
+            *cb_diameter = format!("{cb} mm");
+            *cb_depth = format!("{depth} mm");
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

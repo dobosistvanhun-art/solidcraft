@@ -86,7 +86,7 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("drawing.render", "Draw Sheet", render).noundo().icon("flat").params(
         "drawing → width, height (mm), prims: lines (style: visible|hidden|thin|chain|wide), texts and fills in sheet mm, views (frames), errors",
     ),
-    CommandSpec::new("drawing.export_pdf", "Export Drawing as PDF", export_pdf).at(TAB, "EXPORT").icon("export").noundo().params("drawing; path? (.pdf; else → pdf_base64)"),
+    CommandSpec::new("drawing.export_pdf", "Export Drawing as PDF", export_pdf).at(TAB, "EXPORT").icon("export").noundo().params("drawing | all: true (every drawing of the design, in order, a page each at its own paper size); path? (.pdf; else → pdf_base64)"),
     CommandSpec::new("drawing.export_dxf", "Export Drawing as DXF", export_dxf).at(TAB, "EXPORT").icon("dxf").noundo().params(
         "drawing; path? (.dxf; else → dxf text). Layers VISIBLE, HIDDEN, THIN, CENTER, FRAME, TEXT, mm at 1:1 on the sheet",
     ),
@@ -1045,8 +1045,18 @@ fn dash(style: Style) -> Vec<f64> {
 
 /// The PDF of a drawn sheet.
 pub fn pdf_of(drawn: &SheetDrawn, title: &str) -> Vec<u8> {
+    solidcraft_io::pdf::write_pdf(drawn.width, drawn.height, &pdf_items(drawn), title)
+}
+
+/// A drawn sheet as a PDF page at its true paper size.
+fn pdf_page(drawn: &SheetDrawn) -> solidcraft_io::pdf::PdfPage {
+    solidcraft_io::pdf::PdfPage { width: drawn.width, height: drawn.height, items: pdf_items(drawn) }
+}
+
+/// What a drawn sheet's PDF page holds.
+fn pdf_items(drawn: &SheetDrawn) -> Vec<solidcraft_io::pdf::PdfItem> {
     use solidcraft_io::pdf::{PdfAlign, PdfItem};
-    let items: Vec<PdfItem> = drawn
+    drawn
         .prims
         .iter()
         .map(|p| match p {
@@ -1064,8 +1074,7 @@ pub fn pdf_of(drawn: &SheetDrawn, title: &str) -> Vec<u8> {
                 },
             },
         })
-        .collect();
-    solidcraft_io::pdf::write_pdf(drawn.width, drawn.height, &items, title)
+        .collect()
 }
 
 /// The DXF of a drawn sheet (1:1 on the sheet, mm).
@@ -1128,18 +1137,35 @@ fn path_param<'a>(p: &'a Value, cmd: &str) -> Result<Option<&'a str>> {
 
 fn export_pdf(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "drawing.export_pdf";
-    let i = find(s, p, cmd)?;
-    let d = s.doc.drawings.get(i).ok_or_else(|| bad(cmd, "no such drawing"))?;
-    let drawn = dv::draw(s, d);
-    let title = if d.title.title.trim().is_empty() { d.name.clone() } else { d.title.title.clone() };
-    let bytes = pdf_of(&drawn, &title);
-    let errors: Vec<Value> = drawn.errors.iter().map(|(id, e)| json!({"id": id, "error": e})).collect();
+    let title_of = |d: &Drawing| if d.title.title.trim().is_empty() { d.name.clone() } else { d.title.title.clone() };
+    // Every drawing of the design, in order, as the pages of one PDF; else the one drawing.
+    let all = p.get("all").and_then(Value::as_bool).unwrap_or(false);
+    let (bytes, errors, pages) = if all {
+        if s.doc.drawings.is_empty() {
+            return Err(bad(cmd, "the design has no drawings"));
+        }
+        let drawn: Vec<SheetDrawn> = s.doc.drawings.iter().map(|d| dv::draw(s, d)).collect();
+        let pages: Vec<_> = drawn.iter().map(pdf_page).collect();
+        let title = s.doc.drawings.first().map(title_of).unwrap_or_default();
+        let errors: Vec<Value> = drawn
+            .iter()
+            .zip(&s.doc.drawings)
+            .flat_map(|(x, d)| x.errors.iter().map(|(id, e)| json!({"drawing": d.id, "id": id, "error": e})))
+            .collect();
+        (solidcraft_io::pdf::write_pdf_pages(&pages, &title), errors, pages.len())
+    } else {
+        let i = find(s, p, cmd)?;
+        let d = s.doc.drawings.get(i).ok_or_else(|| bad(cmd, "no such drawing"))?;
+        let drawn = dv::draw(s, d);
+        let errors: Vec<Value> = drawn.errors.iter().map(|(id, e)| json!({"id": id, "error": e})).collect();
+        (pdf_of(&drawn, &title_of(d)), errors, 1)
+    };
     match path_param(p, cmd)? {
         Some(path) => {
             solidcraft_io::vfs::write(path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
-            Ok(json!({"path": path, "bytes": bytes.len(), "errors": errors}))
+            Ok(json!({"path": path, "bytes": bytes.len(), "pages": pages, "errors": errors}))
         }
-        None => Ok(json!({"pdf_base64": solidcraft_doc::canvas::base64_encode(&bytes), "bytes": bytes.len(), "errors": errors})),
+        None => Ok(json!({"pdf_base64": solidcraft_doc::canvas::base64_encode(&bytes), "bytes": bytes.len(), "pages": pages, "errors": errors})),
     }
 }
 

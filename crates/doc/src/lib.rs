@@ -83,6 +83,7 @@ pub mod render_resources;
 pub mod render_settings;
 pub mod render_surface;
 pub use project3d::iso_grid;
+pub mod screw_holes;
 pub mod sheet;
 pub mod sheet_loft;
 pub mod sketch_equation;

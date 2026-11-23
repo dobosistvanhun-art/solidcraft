@@ -1,0 +1,98 @@
+{
+  "ar": {
+    "ui.drawing_all_sheets_pdf": "كل الأوراق PDF…",
+    "ui.drawing_print": "طباعة…",
+    "ui.drawing_print_failed": "تعذّر فتح ملف PDF للطباعة",
+    "ui.hole_clearance": "ثقب خلوص",
+    "ui.hole_fit": "التوافق",
+    "ui.hole_fit_close": "ضيق",
+    "ui.hole_fit_loose": "واسع",
+    "ui.hole_fit_normal": "عادي",
+    "ui.hole_head_counterbore": "تجويف رأس البرغي (ISO 4762)",
+    "ui.hole_screw_size": "مقاس البرغي"
+  },
+  "de": {
+    "ui.drawing_all_sheets_pdf": "Alle Blätter als PDF…",
+    "ui.drawing_print": "Drucken…",
+    "ui.drawing_print_failed": "Das PDF zum Drucken ließ sich nicht öffnen",
+    "ui.hole_clearance": "Durchgangsbohrung",
+    "ui.hole_fit": "Passung",
+    "ui.hole_fit_close": "Fein",
+    "ui.hole_fit_loose": "Grob",
+    "ui.hole_fit_normal": "Mittel",
+    "ui.hole_head_counterbore": "Senkung für den Schraubenkopf (ISO 4762)",
+    "ui.hole_screw_size": "Schraubengröße"
+  },
+  "en": {
+    "ui.drawing_all_sheets_pdf": "All sheets PDF…",
+    "ui.drawing_print": "Print…",
+    "ui.drawing_print_failed": "Could not open the PDF to print",
+    "ui.hole_clearance": "Clearance",
+    "ui.hole_fit": "Fit",
+    "ui.hole_fit_close": "Close",
+    "ui.hole_fit_loose": "Loose",
+    "ui.hole_fit_normal": "Normal",
+    "ui.hole_head_counterbore": "Screw head counterbore (ISO 4762)",
+    "ui.hole_screw_size": "Screw size"
+  },
+  "he": {
+    "ui.drawing_all_sheets_pdf": "כל הגיליונות PDF…",
+    "ui.drawing_print": "הדפסה…",
+    "ui.drawing_print_failed": "לא ניתן לפתוח את ה-PDF להדפסה",
+    "ui.hole_clearance": "חור מעבר",
+    "ui.hole_fit": "התאמה",
+    "ui.hole_fit_close": "צמודה",
+    "ui.hole_fit_loose": "רופפת",
+    "ui.hole_fit_normal": "רגילה",
+    "ui.hole_head_counterbore": "שקע לראש הבורג (ISO 4762)",
+    "ui.hole_screw_size": "מידת בורג"
+  },
+  "hu": {
+    "ui.drawing_all_sheets_pdf": "Minden lap PDF…",
+    "ui.drawing_print": "Nyomtatás…",
+    "ui.drawing_print_failed": "A nyomtatandó PDF nem nyílt meg",
+    "ui.hole_clearance": "Átmenő furat",
+    "ui.hole_fit": "Illesztés",
+    "ui.hole_fit_close": "Szoros",
+    "ui.hole_fit_loose": "Laza",
+    "ui.hole_fit_normal": "Közepes",
+    "ui.hole_head_counterbore": "Csavarfej-süllyesztés (ISO 4762)",
+    "ui.hole_screw_size": "Csavarméret"
+  },
+  "ja": {
+    "ui.drawing_all_sheets_pdf": "全シートをPDF…",
+    "ui.drawing_print": "印刷…",
+    "ui.drawing_print_failed": "印刷用のPDFを開けませんでした",
+    "ui.hole_clearance": "ボルト穴",
+    "ui.hole_fit": "はめあい",
+    "ui.hole_fit_close": "精",
+    "ui.hole_fit_loose": "粗",
+    "ui.hole_fit_normal": "中",
+    "ui.hole_head_counterbore": "ボルト頭の座ぐり (ISO 4762)",
+    "ui.hole_screw_size": "ねじサイズ"
+  },
+  "vi": {
+    "ui.drawing_all_sheets_pdf": "Mọi tờ ra PDF…",
+    "ui.drawing_print": "In…",
+    "ui.drawing_print_failed": "Không mở được PDF để in",
+    "ui.hole_clearance": "Lỗ thông",
+    "ui.hole_fit": "Lắp ghép",
+    "ui.hole_fit_close": "Chặt",
+    "ui.hole_fit_loose": "Lỏng",
+    "ui.hole_fit_normal": "Trung bình",
+    "ui.hole_head_counterbore": "Khoét bậc cho đầu vít (ISO 4762)",
+    "ui.hole_screw_size": "Cỡ vít"
+  },
+  "zh": {
+    "ui.drawing_all_sheets_pdf": "所有图纸导出PDF…",
+    "ui.drawing_print": "打印…",
+    "ui.drawing_print_failed": "无法打开要打印的PDF",
+    "ui.hole_clearance": "通孔",
+    "ui.hole_fit": "配合",
+    "ui.hole_fit_close": "精密",
+    "ui.hole_fit_loose": "粗糙",
+    "ui.hole_fit_normal": "中等",
+    "ui.hole_head_counterbore": "螺钉头沉孔 (ISO 4762)",
+    "ui.hole_screw_size": "螺钉规格"
+  }
+}

@@ -672,11 +672,55 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
                 }
             }
         });
+        ui.horizontal(|ui| {
+            // Every drawing of the design, a page each at its own paper size, in one PDF.
+            if app.session.doc.drawings.len() > 1
+                && ui_kit::button(ui, crate::i18n::tr_label("ui.drawing_all_sheets_pdf"), ui_kit::Button::Normal).clicked()
+            {
+                app.pick_save_command(&format!("{}.pdf", d.name), &["pdf"], "drawing.export_pdf", json!({"all": true}));
+            }
+            // Print: the sheet's true-size PDF, opened in the system's PDF viewer to print from.
+            if cfg!(not(target_arch = "wasm32")) && ui_kit::button(ui, crate::i18n::tr_label("ui.drawing_print"), ui_kit::Button::Normal).clicked() {
+                let path = print_path(&d.name);
+                if run(app, k, "drawing.export_pdf", json!({"drawing": id, "path": path})).is_some() {
+                    k.status = open_in_viewer(&path).err();
+                }
+            }
+        });
     });
     if let Some(s) = &k.status {
         ui_kit::text(ui, s, ui_kit::Text::Report("drawing_status", true));
     }
     false
+}
+
+/// Where Print writes a sheet's PDF: the system's temporary folder, named after the drawing.
+fn print_path(name: &str) -> String {
+    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let file = format!("{}.pdf", if safe.is_empty() { "drawing".to_string() } else { safe });
+    std::env::temp_dir().join(file).to_string_lossy().into_owned()
+}
+
+/// Opens a file in the program the system opens its kind with (a PDF viewer for a PDF). Tests
+/// and the web build open nothing.
+fn open_in_viewer(path: &str) -> Result<(), String> {
+    if cfg!(test) || cfg!(target_arch = "wasm32") {
+        return Ok(());
+    }
+    let mut command = if cfg!(target_os = "windows") {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", path]);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg(path);
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(path);
+        c
+    };
+    command.spawn().map(|_| ()).map_err(|e| format!("{}: {e} ({path})", crate::i18n::tr_label("ui.drawing_print_failed")))
 }
 
 /// A view's name for the panel: its kind and orientation or label.

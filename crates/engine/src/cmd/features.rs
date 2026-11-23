@@ -101,7 +101,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .at("SOLID", "CREATE")
         .icon("hole")
         .key("H")
-        .params("position: [x,y,z] on a face (numbers, or length expressions the hole follows) | sketch + points: [sketch point ids] (one hole each, perpendicular to the sketch, into the material on whichever side of the sketch plane it is) | sketch alone (every sketch point: standalone points and circle centres); flip?: bool (sketch points: drill to the other side); single?: bool (with one sketch point: a Single hole that follows the point, drilled into the face there); direction?: [x,y,z] (default: into the face, against its outward normal; one that leaves the face is mirrored into it; ignored with sketch points unless single); diameter | thread (a tapped hole: metric major minus pitch or tabulated UNC/UNF, G or Rp cut-tap drill) | clearance: \"M6\" with fit?: close|normal|loose (ISO 273); depth? (default through all) | to?: [x,y,z] (To Object: drill to that face or point); references?: [{edge: [x,y,z] on a straight edge of the face, distance: expr}] (at most two; the centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric position only); type?: simple|drilled|counterbore|countersink; tip_angle?; cb_diameter?, cb_depth?; cs_diameter?, cs_angle?; thread?: \"M6\" or \"1/4-20 UNC\" (cosmetic); handedness?: right|left (default right, needs thread for left); thread_depth?: positive length independent of drill depth (default: full useful cylindrical wall; must fit that wall); targets?: [body] (the bodies to drill; holes at the points of a sketch on a body's face default to that body, found along the holes' direction on it alone; explicit targets or participants override, [\"*\"] every body)"),
+        .params("position: [x,y,z] on a face (numbers, or length expressions the hole follows) | sketch + points: [sketch point ids] (one hole each, perpendicular to the sketch, into the material on whichever side of the sketch plane it is) | sketch alone (every sketch point: standalone points and circle centres); flip?: bool (sketch points: drill to the other side); single?: bool (with one sketch point: a Single hole that follows the point, drilled into the face there); direction?: [x,y,z] (default: into the face, against its outward normal; one that leaves the face is mirrored into it; ignored with sketch points unless single); diameter | thread (a tapped hole: metric major minus pitch or tabulated UNC/UNF, G or Rp cut-tap drill) | clearance: \"M6\" with fit?: close|normal|loose (ISO 273); depth? (default through all) | to?: [x,y,z] (To Object: drill to that face or point); references?: [{edge: [x,y,z] on a straight edge of the face, distance: expr}] (at most two; the centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric position only); type?: simple|drilled|counterbore|countersink; tip_angle?; cb_diameter?, cb_depth? (with clearance: by default the screw head's, ISO 4762 / DIN 974-1, M3 to M24); cs_diameter?, cs_angle?; thread?: \"M6\" or \"1/4-20 UNC\" (cosmetic); handedness?: right|left (default right, needs thread for left); thread_depth?: positive length independent of drill depth (default: full useful cylindrical wall; must fit that wall); targets?: [body] (the bodies to drill; holes at the points of a sketch on a body's face default to that body, found along the holes' direction on it alone; explicit targets or participants override, [\"*\"] every body)"),
     CommandSpec::new("solid.pipe", "Pipe", crate::checked!("solid.pipe", pipe))
         .at("SOLID", "CREATE")
         .icon("pipe")
@@ -2510,42 +2510,6 @@ fn split_body(s: &mut Session, p: &Value) -> Result<Value> {
     add_feature(s, p, FeatureKind::Split { body: BodyName(body), plane, tool: None, sketch: None, line: None })
 }
 
-/// ISO 273 clearance hole diameters (close, normal, loose fit) for metric bolts.
-fn clearance_diameter(size: &str, fit: &str) -> Option<f64> {
-    const TABLE: [(f64, f64, f64, f64); 21] = [
-        (1.6, 1.7, 1.8, 2.0),
-        (2.0, 2.2, 2.4, 2.6),
-        (2.5, 2.7, 2.9, 3.1),
-        (3.0, 3.2, 3.4, 3.6),
-        (4.0, 4.3, 4.5, 4.8),
-        (5.0, 5.3, 5.5, 5.8),
-        (6.0, 6.4, 6.6, 7.0),
-        (8.0, 8.4, 9.0, 10.0),
-        (10.0, 10.5, 11.0, 12.0),
-        (12.0, 13.0, 13.5, 14.5),
-        (14.0, 15.0, 15.5, 16.5),
-        (16.0, 17.0, 17.5, 18.5),
-        (20.0, 21.0, 22.0, 24.0),
-        (24.0, 25.0, 26.0, 28.0),
-        (30.0, 31.0, 33.0, 35.0),
-        (36.0, 37.0, 39.0, 42.0),
-        (42.0, 43.0, 45.0, 48.0),
-        (48.0, 50.0, 52.0, 56.0),
-        (56.0, 58.0, 62.0, 66.0),
-        (60.0, 62.0, 66.0, 70.0),
-        (64.0, 66.0, 70.0, 74.0),
-    ];
-    let t = size.trim().trim_start_matches(['M', 'm']);
-    let d: f64 = t.split(['x', 'X']).next()?.trim().parse().ok()?;
-    let row = TABLE.iter().find(|r| (r.0 - d).abs() < 1e-9)?;
-    match fit {
-        "close" | "fine" => Some(row.1),
-        "normal" | "medium" => Some(row.2),
-        "loose" | "coarse" => Some(row.3),
-        _ => None,
-    }
-}
-
 /// The pitches to try for a plain `M<d>` that has no ISO coarse pitch (M28, M7), `None` for
 /// anything else: the largest common pitch up to about an eighth of the diameter, and the next
 /// finer one.
@@ -2723,7 +2687,8 @@ fn hole(s: &mut Session, p: &Value) -> Result<Value> {
         (Some(d), _, _) => d,
         (None, _, Some(c)) => {
             let fit = str_(p, "fit").unwrap_or("normal").to_ascii_lowercase();
-            let d = clearance_diameter(c, &fit).ok_or_else(|| bad(cmd, format!("no clearance hole for `{c}` ({fit} fit): M1.6 to M64")))?;
+            let d = solidcraft_doc::screw_holes::clearance_diameter(c, &fit)
+                .ok_or_else(|| bad(cmd, format!("no clearance hole for `{c}` ({fit} fit): M1.6 to M64")))?;
             Expr::new(format!("{d} mm"))
         }
         (None, Some(t), None) => match solidcraft_doc::parse_tapped_thread(t) {
@@ -2751,7 +2716,19 @@ fn hole(s: &mut Session, p: &Value) -> Result<Value> {
         },
         "drilled" => solidcraft_doc::HoleKind::Drilled { tip_angle: expr(p, "tip_angle").unwrap_or_else(|| "118 deg".into()) },
         "counterbore" => {
-            solidcraft_doc::HoleKind::Counterbore { cb_diameter: get("cb_diameter")?, cb_depth: get("cb_depth")?, tip_angle: expr(p, "tip_angle") }
+            // A clearance hole's counterbore not given takes the screw's head (ISO 4762, DIN 974-1).
+            let head = str_(p, "clearance").and_then(solidcraft_doc::screw_holes::head_counterbore);
+            let size = |k: &str, from_head: Option<f64>| -> Result<Expr> {
+                match (expr(p, k), from_head) {
+                    (None, Some(v)) => Ok(Expr::new(format!("{v} mm"))),
+                    _ => get(k),
+                }
+            };
+            solidcraft_doc::HoleKind::Counterbore {
+                cb_diameter: size("cb_diameter", head.map(|h| h.0))?,
+                cb_depth: size("cb_depth", head.map(|h| h.1))?,
+                tip_angle: expr(p, "tip_angle"),
+            }
         }
         "countersink" => solidcraft_doc::HoleKind::Countersink {
             cs_diameter: get("cs_diameter")?,

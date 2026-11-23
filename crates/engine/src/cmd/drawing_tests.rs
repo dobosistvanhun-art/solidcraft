@@ -221,6 +221,17 @@ fn a_drawing_exports_as_pdf_and_dxf_and_is_saved_with_the_design() {
     assert!(s.revision > rev);
     let listed = run(&mut s, "drawing.list", json!({}));
     assert_eq!(listed["drawings"][0]["views"], 4);
+    // Every drawing of the design as the pages of one PDF, each at its own paper size, in order.
+    run(&mut s, "drawing.create", json!({"name": "D2", "size": "A4"}));
+    let all = run(&mut s, "drawing.export_pdf", json!({"all": true}));
+    assert_eq!(all["pages"], 2, "{all}");
+    let both = solidcraft_doc::canvas::base64_decode(all["pdf_base64"].as_str().unwrap()).unwrap();
+    let both = String::from_utf8_lossy(&both).to_string();
+    let (a3, a4) = (
+        both.find("/MediaBox [0 0 1190.551 841.89]"),
+        both.find("/MediaBox [0 0 841.89 595.276]").or_else(|| both.find("/MediaBox [0 0 595.276 841.89]")),
+    );
+    assert!(a3.is_some() && a4.is_some() && a3 < a4, "A3 then A4: {}", &both[..both.len().min(600)]);
 }
 
 #[test]

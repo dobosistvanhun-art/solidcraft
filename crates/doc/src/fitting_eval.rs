@@ -575,12 +575,20 @@ fn body_pieces(m: &Mantle, branch: Option<&Branch>, t: f64) -> Result<Vec<Body>>
     let start = Vec3::new(0.0, b.offset, b.at);
     let (s, c) = b.angle.sin_cos();
     let dir = Vec3::new(s, 0.0, c);
+    // An equal tee's (or a near one's) branch would touch the body's surfaces at its sides, which
+    // the booleans can't cut: there the bore keeps a quarter of the wall inside the body's bore,
+    // and the branch is cut by the body's outside grown to clear it by as much. The flat patterns
+    // are the exact ones (the middle surfaces meet).
+    let gap = (t / 4.0).max(0.05);
+    let narrowest = m.r0.min(m.r1);
+    let bore_r = (b.radius - t / 2.0).min(narrowest - t / 2.0 - gap);
+    let grow = (b.radius + b.offset.abs() - narrowest + gap).max(0.0);
     // the body with the branch's opening: the branch's bore through its wall
-    let bore = kernel::cylinder(start, dir, b.radius - t / 2.0, b.length)?;
+    let bore = kernel::cylinder(start, dir, bore_r, b.length)?;
     let body = some(kernel::boolean(&wall, &bore, BoolOp::Cut)?, "body")?;
     // the branch set on the body: its pipe, less what lies inside the body's outside
     let pipe = tube(start, dir, b.radius, t, b.length)?;
-    let solid = mantle_solid(m, t / 2.0, None)?;
+    let solid = mantle_solid(m, t / 2.0 + grow, None)?;
     let branch = some(kernel::boolean(&pipe, &solid, BoolOp::Cut)?, "branch")?;
     Ok(vec![body, branch])
 }

@@ -207,9 +207,10 @@ impl Branch {
         if self.at - self.radius / self.angle.sin() < 0.0 || self.at + self.radius / self.angle.sin() > m.h {
             return bad("the branch must meet the body within its height");
         }
+        // An equal tee (the branch as wide as the body) is the common case; wider is not a tee.
         let narrowest = inside(0.0).min(inside(1.0));
-        if self.radius + self.offset.abs() >= narrowest {
-            return bad("the branch must be narrower than the body where it meets it");
+        if self.radius + self.offset.abs() > narrowest * (1.0 + 1e-9) {
+            return bad("the branch must not be wider than the body where it meets it");
         }
         Ok(())
     }
@@ -229,7 +230,9 @@ impl Branch {
 
     /// Where the generator at `theta` meets the mantle: how far along the axis.
     pub fn meets(&self, m: &Mantle, theta: f64) -> f64 {
-        let (mut lo, mut hi) = (-self.length, self.length * 4.0 + m.r0.max(m.r1) * 4.0);
+        // From the branch's start on the body's axis (inside the body, or on its wall where an
+        // equal branch's sides touch it: there the generator meets the body at its start) out.
+        let (mut lo, mut hi) = (0.0, self.length * 4.0 + m.r0.max(m.r1) * 4.0);
         // outside the mantle at `hi`, inside at the axis
         for _ in 0..80 {
             let mid = 0.5 * (lo + hi);
@@ -552,6 +555,22 @@ mod tests {
         // the opening sits in the middle of the pattern: the seam is opposite the branch
         let mid = xs.iter().sum::<f64>() / xs.len() as f64;
         assert!((mid - PI * 50.0).abs() < 0.5, "{mid}");
+    }
+
+    /// An equal T: the branch meets the pipe R·|cos θ| out from its axis, so at its sides at the
+    /// axis itself; a branch wider than the pipe is no tee.
+    #[test]
+    fn an_equal_t_meets_the_pipe_at_its_axis_at_the_sides() {
+        let m = pipe(50.0, 300.0);
+        let b = Branch { radius: 50.0, length: 150.0, at: 150.0, angle: PI / 2.0, offset: 0.0 };
+        assert!(b.check(&m).is_ok());
+        for theta in [0.0, 0.4, 1.2, PI / 2.0, 2.0, PI] {
+            let t = b.meets(&m, theta);
+            assert!((t - 50.0 * theta.cos().abs()).abs() < 1e-6, "{theta}: {t}");
+        }
+        let lowest = b.pattern(&m).outline.iter().map(|q| q.y).fold(f64::MAX, f64::min);
+        assert!(lowest.abs() < 1e-6, "the saddle reaches the axis: {lowest}");
+        assert!(Branch { radius: 50.5, ..b }.check(&m).is_err());
     }
 
     /// A leaning branch (45°) is longer on its lower side; its seam is opposite that, and every

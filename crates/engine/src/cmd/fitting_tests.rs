@@ -47,6 +47,30 @@ fn a_tee_is_two_bodies_with_exact_flat_patterns() {
     assert!((branch["width"].as_f64().unwrap_or(0.0) - 59.0 * std::f64::consts::PI).abs() < 0.2, "{branch}");
 }
 
+/// An equal tee, the branch as wide as the body: two bodies; the branch's saddle drops to the
+/// body's axis at its sides (its generators there run the whole branch length, from the axis),
+/// and the opening in the body is half its middle circumference across and the branch's middle
+/// diameter high.
+#[test]
+fn an_equal_tee_is_made_with_its_classic_patterns() {
+    use std::f64::consts::PI;
+    let mut s = Session::default();
+    let r = run(&mut s, "fitting.tee", json!({"diameter": 100, "height": 200, "branch": 100, "branch_length": 120, "thickness": 2}));
+    assert_eq!(r["created_bodies"].as_array().map(Vec::len), Some(2), "{r}");
+    let pats = pieces_match_their_patterns(&mut s, 2, 0.05);
+    let body = &pats["pieces"][0];
+    assert_eq!(body["holes"].as_array().map(Vec::len), Some(1), "{body}");
+    let xs: Vec<f64> = body["holes"][0].as_array().into_iter().flatten().filter_map(|p| p[0].as_f64()).collect();
+    let ys: Vec<f64> = body["holes"][0].as_array().into_iter().flatten().filter_map(|p| p[1].as_f64()).collect();
+    let span = |v: &[f64]| v.iter().cloned().fold(f64::MIN, f64::max) - v.iter().cloned().fold(f64::MAX, f64::min);
+    assert!((span(&xs) - 49.0 * PI).abs() < 0.5, "across: half the middle circumference, {}", span(&xs));
+    assert!((span(&ys) - 98.0).abs() < 0.5, "high: the branch's middle diameter, {}", span(&ys));
+    // the branch: from its end down to the body's axis at its sides, the radius less on top
+    let branch = &pats["pieces"][1];
+    assert!((branch["height"].as_f64().unwrap_or(0.0) - 120.0).abs() < 0.5, "{branch}");
+    assert!((branch["width"].as_f64().unwrap_or(0.0) - 98.0 * PI).abs() < 0.2, "{branch}");
+}
+
 #[test]
 fn an_eccentric_cone_takes_a_branch_into_its_mantle() {
     let mut s = Session::default();

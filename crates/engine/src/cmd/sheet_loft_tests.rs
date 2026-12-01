@@ -2,6 +2,7 @@
 //! pattern whose area is the wall's and whose rounds are bent in steps.
 
 use serde_json::{Value, json};
+use solidcraft_geom::prelude::*;
 
 use crate::Session;
 
@@ -165,7 +166,7 @@ fn a_sheet_metal_loft_takes_a_perforation_over_its_wall() {
     let mesh = body.mesh();
     let (lo, hi) =
         mesh.positions.iter().fold(
-            (solidcraft_geom::Vec3::new(f64::MAX, f64::MAX, f64::MAX), solidcraft_geom::Vec3::new(f64::MIN, f64::MIN, f64::MIN)),
+            (solidcore_record::Vec3::new(f64::MAX, f64::MAX, f64::MAX), solidcore_record::Vec3::new(f64::MIN, f64::MIN, f64::MIN)),
             |(a, b), p| (a.min(*p), b.max(*p)),
         );
     for p in rings.iter().flatten() {

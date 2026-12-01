@@ -11,7 +11,8 @@
 //!
 //! All lengths in millimetres, angles in radians. Pure geometry: no unwrap, inputs checked.
 
-use solidcraft_geom::{Vec2, Vec3};
+use solidcore_record::{Vec2, Vec3};
+use solidcraft_geom::prelude::*;
 
 /// Points round a circle for a pattern's curves.
 pub const STEPS: usize = 360;

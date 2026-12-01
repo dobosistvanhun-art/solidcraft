@@ -3,9 +3,10 @@
 //! (`nest.export_dxf`, the Cutting tab's layers). The work is in `crate::nest`.
 
 use serde_json::{Value, json};
+use solidcore_record::{Loop2, Vec2};
 use solidcraft_doc::FeatureKind;
 use solidcraft_doc::nesting::{MaterialSheet, NestJob, NestPart, NestQuality, PartSource};
-use solidcraft_geom::{Loop2, Vec2};
+use solidcraft_geom::prelude::*;
 use solidcraft_io::{DxfEntity, DxfLayer, DxfShape, loop_shapes, write_dxf_drawing};
 
 use super::CommandSpec;
@@ -306,7 +307,7 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
         _ => {}
     }
     scratch.execute("sketch.insert_dxf", &q).map_err(|e| bad(cmd, e.to_string()))?;
-    let id = scratch.active_sketch.ok_or_else(|| bad(cmd, "the DXF gave no sketch"))?;
+    let id = super::sketch_store::active(&scratch).ok_or_else(|| bad(cmd, "the DXF gave no sketch"))?;
     let st = scratch.model.state();
     let ss = st.sketch(id).ok_or_else(|| bad(cmd, "the DXF's sketch did not evaluate"))?;
     let key = |ids: &[String]| {
@@ -315,7 +316,7 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
         k
     };
     let holes: std::collections::HashSet<Vec<String>> = ss.profiles.iter().flat_map(|pr| pr.hole_curves.iter().map(|h| key(h))).collect();
-    let regions: Vec<solidcraft_geom::Region2> =
+    let regions: Vec<solidcore_record::Region2> =
         ss.profiles.iter().filter(|pr| !holes.contains(&key(&pr.outer_curves))).map(|pr| pr.region.clone()).collect();
     let open = ss.ends.open.len();
     if regions.is_empty() {
@@ -327,7 +328,7 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
     let count = count_param(p, 0, cmd)?.unwrap_or(1);
     let (grain, fixed_angle) = (bool_(p, "grain").unwrap_or(false), bool_(p, "fixed_angle").unwrap_or(false));
     let (outer_colour, inner_colour) = (colour_param(p, "outer_colour", cmd)?.flatten(), colour_param(p, "inner_colour", cmd)?.flatten());
-    let groups: Vec<(String, Vec<solidcraft_geom::Region2>)> = if bool_(p, "split").unwrap_or(false) && regions.len() > 1 {
+    let groups: Vec<(String, Vec<solidcore_record::Region2>)> = if bool_(p, "split").unwrap_or(false) && regions.len() > 1 {
         regions.into_iter().enumerate().map(|(k, r)| (format!("{base}-{}", k + 1), vec![r])).collect()
     } else {
         vec![(base, regions)]

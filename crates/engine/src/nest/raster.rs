@@ -7,7 +7,8 @@
 //! between them would be within `reach` of both. The sheet's grid is inset so that a part whose
 //! cells lie on it keeps the margin from the sheet's edges.
 
-use solidcraft_geom::Vec2;
+use solidcore_record::Vec2;
+use solidcraft_geom::prelude::*;
 
 /// A sheet's cells: `w` by `h`, a bit per cell, row by row.
 #[derive(Clone, Debug)]

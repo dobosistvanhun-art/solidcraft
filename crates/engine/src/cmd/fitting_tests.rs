@@ -137,22 +137,22 @@ fn a_drawing_shows_a_fitting_pieces_flat_pattern() {
     let pats = run(&mut s, "fitting.patterns", json!({"piece": "branch"}));
     let branch = pats["pieces"][0]["body"].as_str().unwrap_or_default().to_string();
     let width = pats["pieces"][0]["width"].as_f64().unwrap_or(0.0);
-    let id = run(&mut s, "drawing.create", json!({"name": "D", "size": "A2", "views": "none"}))["drawing"].as_u64().unwrap_or(0);
-    let v = run(&mut s, "drawing.view.flat", json!({"drawing": id, "body": branch, "at": [300, 200], "scale": "1:1"}));
+    let id = run(&mut s, "draw.create", json!({"name": "D", "size": "A2", "views": "none"}))["drawing"].as_u64().unwrap_or(0);
+    let v = run(&mut s, "draw.view.flat", json!({"drawing": id, "body": branch, "at": [300, 200], "scale": "1:1"}));
     let view = v["view"].as_u64().unwrap_or(0);
-    let r = run(&mut s, "drawing.render", json!({"drawing": id}));
+    let r = run(&mut s, "draw.render", json!({"drawing": id}));
     assert_eq!(r["errors"].as_array().map(Vec::len), Some(0), "{}", r["errors"]);
     let frame = r["views"].as_array().into_iter().flatten().find(|x| x["id"] == view).cloned().unwrap_or_default();
     let (x0, x1) = (frame["min"][0].as_f64().unwrap_or(0.0), frame["max"][0].as_f64().unwrap_or(0.0));
     assert!(((x1 - x0) - width).abs() < 0.5, "the view is the pattern's width at 1:1: {frame}");
     // All the pieces put one after another, with no place given: side by side, none on another,
     // and with no lines marked inside them (they read as bend lines on a rolled piece).
-    let id = run(&mut s, "drawing.create", json!({"name": "All", "size": "A1", "scale": "1:2", "views": "none"}))["drawing"].as_u64().unwrap_or(0);
+    let id = run(&mut s, "draw.create", json!({"name": "All", "size": "A1", "scale": "1:2", "views": "none"}))["drawing"].as_u64().unwrap_or(0);
     let all = run(&mut s, "fitting.patterns", json!({}));
     for piece in all["pieces"].as_array().into_iter().flatten() {
-        run(&mut s, "drawing.view.flat", json!({"drawing": id, "body": piece["body"]}));
+        run(&mut s, "draw.view.flat", json!({"drawing": id, "body": piece["body"]}));
     }
-    let r = run(&mut s, "drawing.render", json!({"drawing": id}));
+    let r = run(&mut s, "draw.render", json!({"drawing": id}));
     let frames: Vec<[f64; 4]> = r["views"]
         .as_array()
         .into_iter()
@@ -213,7 +213,7 @@ fn a_socket_of_sheet_or_threaded() {
     let st = s.model.state();
     let th: Vec<_> = st.threads.iter().filter(|t| t.feature == id).collect();
     assert_eq!(th.len(), 1, "the socket's own thread, on its bore");
-    assert!(th[0].internal && th[0].designation.starts_with("G2"), "{:?}", th[0]);
+    assert!(th[0].internal && th[0].designation.replace(' ', "").starts_with("G2"), "{:?}", th[0]);
     // an edit keeps one thread, the fitting's own
     run(
         &mut s,
@@ -310,7 +310,7 @@ fn standard_sockets_and_threaded_ends_have_their_threads_cut() {
     let mut s = Session::default();
     run(&mut s, "fitting.socket", json!({"size": "3"}));
     let threads = &s.model.state().threads;
-    assert_eq!(threads.iter().map(|t| t.designation.as_str()).collect::<Vec<_>>(), ["Rp3"], "marked, not cut");
+    assert_eq!(threads.iter().map(|t| t.designation.as_str()).collect::<Vec<_>>(), ["Rp 3"], "marked, not cut");
 }
 
 #[test]

@@ -44,7 +44,7 @@ pub struct CutColourUi {
 /// A colour's label: its name, else its LightBurn layer number.
 pub fn label(index: usize) -> String {
     match NAMES.get(index) {
-        Some(n) => format!("{} ({index:02})", crate::i18n::tr_label(n)),
+        Some(n) => format!("{} ({index:02})", solidcraft_ui_text::tr_label(n)),
         None => format!("{index:02}"),
     }
 }
@@ -70,19 +70,19 @@ fn picked(inputs: &[SelInput]) -> Vec<String> {
 pub fn apply(app: &mut SolveApp, k: &mut CutColourUi, inputs: &[SelInput], colour: Option<usize>) {
     let curves = picked(inputs);
     if curves.is_empty() {
-        k.status = Some(crate::i18n::tr_label("Select the contours first").to_string());
+        k.status = Some(solidcraft_ui_text::tr_label("Select the contours first").to_string());
         return;
     }
     let colour = colour.map_or(Value::Null, |c| json!(c));
     k.status = Some(match app.run("sketch.cut_colour", json!({"curves": curves, "colour": colour})) {
-        Ok(r) => format!("{}: {}", crate::i18n::tr_label("Coloured curves"), r["curves"].as_array().map_or(0, Vec::len)),
+        Ok(r) => format!("{}: {}", solidcraft_ui_text::tr_label("Coloured curves"), r["curves"].as_array().map_or(0, Vec::len)),
         Err(e) => e,
     });
 }
 
 /// The dialog's rows: the colours as swatches, No Colour, and what the last click did.
 pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut CutColourUi, inputs: &[SelInput]) -> bool {
-    ui.label(crate::i18n::tr_label("Pick contours in the sketch, then click a colour"));
+    ui.label(solidcraft_ui_text::tr_label("Pick contours in the sketch, then click a colour"));
     let mut chosen: Option<Option<usize>> = None;
     for row in PALETTE.chunks(6).enumerate() {
         let (r, colours) = row;
@@ -90,13 +90,13 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut CutColourUi, inputs: 
             for (c, (_, rgb)) in colours.iter().enumerate() {
                 let i = r * 6 + c;
                 let fill = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-                if ui_kit::color_swatch(ui, egui::Id::new(("cut_colour", i)), fill, false, &label(i), i).clicked() {
+                if ui_kit::color_swatch(ui, egui::Id::unique(("cut_colour", i)), fill, false, &label(i), i).clicked() {
                     chosen = Some(Some(i));
                 }
             }
         });
     }
-    if ui_kit::button(ui, crate::i18n::tr_label("No colour"), ui_kit::Button::Normal).clicked() {
+    if ui_kit::button(ui, solidcraft_ui_text::tr_label("No colour"), ui_kit::Button::Normal).clicked() {
         chosen = Some(None);
     }
     if let Some(c) = chosen {
@@ -112,10 +112,10 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut CutColourUi, inputs: 
 /// what was chosen, `Some(None)` for none.
 pub fn menu(ui: &mut egui::Ui, id: impl egui::AsIdSalt, current: Option<&str>) -> Option<Option<usize>> {
     let index = current.and_then(solidcraft_engine::sketch::cut_colour::parse).map(usize::from);
-    let text = index.map_or_else(|| crate::i18n::tr_label("Contours' own").to_string(), label);
+    let text = index.map_or_else(|| solidcraft_ui_text::tr_label("Contours' own").to_string(), label);
     let mut chosen = None;
     ui_kit::dropdown_menu(ui, id, &text, |ui| {
-        if ui_kit::button(ui, crate::i18n::tr_label("Contours' own"), ui_kit::Button::Small).clicked() {
+        if ui_kit::button(ui, solidcraft_ui_text::tr_label("Contours' own"), ui_kit::Button::Small).clicked() {
             chosen = Some(None);
         }
         for (i, (_, rgb)) in PALETTE.iter().enumerate() {

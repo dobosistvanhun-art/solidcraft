@@ -6,9 +6,9 @@
 use egui::{Align2, FontId, Pos2, Rect, Stroke, Ui, pos2, vec2};
 use solidcraft_engine::doc::gear::{Chain, ChainFamily, inch_pitch, same_size};
 
-use crate::i18n::tr_label;
-use crate::theme::Tokens;
 use crate::ui_kit;
+use solidcraft_theme::Tokens;
+use solidcraft_ui_text::tr_label;
 
 /// What the chain number says, in a sentence.
 pub fn family_text(c: &Chain) -> &'static str {

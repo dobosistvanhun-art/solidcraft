@@ -14,7 +14,7 @@ pub enum PartSource {
     SheetBody(String),
     /// Contours brought in from a file (a DXF), kept with the job: its name and its material
     /// (outer contours with their holes, mm).
-    Imported { name: String, regions: Vec<solidcraft_geom::Region2> },
+    Imported { name: String, regions: Vec<solidcore_record::Region2> },
 }
 
 /// A part to cut and how many of it.

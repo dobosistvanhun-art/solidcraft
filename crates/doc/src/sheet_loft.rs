@@ -9,7 +9,8 @@
 
 use crate::sheet::BendInfo;
 use crate::{DocError, Result};
-use solidcraft_geom::{Plane, Vec2, Vec3};
+use solidcore_record::{Plane, Vec2, Vec3};
+use solidcraft_geom::prelude::*;
 use std::f64::consts::{PI, TAU};
 
 /// Points a section's outline may have once sampled.

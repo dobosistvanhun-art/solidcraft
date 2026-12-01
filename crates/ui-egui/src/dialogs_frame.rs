@@ -87,7 +87,7 @@ pub fn start(_app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
 }
 
 fn tr(text: &str) -> &str {
-    crate::i18n::tr_label(text)
+    solidcraft_ui_text::tr_label(text)
 }
 
 /// The dialog's own rows (after the selection inputs); true when Enter was pressed in a value.
@@ -204,7 +204,8 @@ pub fn commands(app: &SolveApp, m: &Member, inputs: &[SelInput], extra: &Map<Str
 
 /// The dialog editing a frame member feature, filled from it.
 pub fn for_feature(app: &SolveApp, kind: &FeatureKind) -> Option<(Kind, Vec<SelInput>, Map<String, Value>)> {
-    let FeatureKind::FrameMember { path_sketch, lines, profile, anchor, angle, mirror, body_name, corners, butt_flip, joints, .. } = kind else {
+    let FeatureKind::FrameMember { path_sketch, lines, profile, anchor, locate, angle, mirror, body_name, corners, butt_flip, joints, .. } = kind
+    else {
         return None;
     };
     let (_, mut inputs) = start(app, "frame.member")?;
@@ -223,7 +224,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind) -> Option<(Kind, Vec<SelI
             {
                 m.kind = index;
                 for (name, v) in k.required.iter().chain(k.optional).zip(values.iter_mut()) {
-                    *v = profile.dims.get(*name).map(|e| shown_expr(e, ValueKind::Length)).unwrap_or_default();
+                    *v = profile.dims.get(*name).map(|e| shown_expr(e, frame::dimension_kind(name))).unwrap_or_default();
                 }
             }
         }
@@ -249,6 +250,11 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind) -> Option<(Kind, Vec<SelI
         && let Ok(j) = serde_json::to_value(joints)
     {
         extra.insert("joints".into(), j);
+    }
+    // The dialog has no field for a located point: an edit keeps it, so the member stays where it
+    // is attached.
+    if let Some(at) = locate {
+        extra.insert("locate".into(), json!(at));
     }
     Some((Kind::Frame(m), inputs, extra))
 }

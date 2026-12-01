@@ -26,8 +26,8 @@ use solidcraft_engine::doc::model_drawing::{SCALES, SHEET_SIZES, ViewKind};
 
 use crate::SolveApp;
 use crate::dialogs::{Dialog, Kind};
-use crate::theme::Tokens;
 use crate::ui_kit::{self, choice_row, text_row};
+use solidcraft_theme::Tokens;
 
 const ORIENTATIONS: [&str; 7] = ["front", "back", "top", "bottom", "left", "right", "iso"];
 const ORIENTATION_LABELS: [&str; 7] = ["Front", "Back", "Top", "Bottom", "Left", "Right", "Iso"];
@@ -244,35 +244,35 @@ impl DrawUi {
 /// The editor for a toolbar command of the DRAWING tab.
 pub fn start(_app: &SolveApp, id: &str) -> Option<(Kind, Vec<crate::selection::SelInput>)> {
     let tool = match id {
-        "drawing.create" | "drawing.edit" | "drawing.view.flat" | "drawing.export_pdf" | "drawing.export_dxf" => Tool::Select,
-        "drawing.view.base" => Tool::Base,
-        "drawing.view.projected" => Tool::Projected,
-        "drawing.view.section" => Tool::Section,
-        "drawing.view.detail" => Tool::Detail,
-        "drawing.note" => Tool::Note,
-        _ if id.starts_with("drawing.dimension") => Tool::Dimension,
+        "draw.create" | "draw.edit" | "draw.view.flat" | "draw.export_pdf" | "draw.export_dxf" => Tool::Select,
+        "draw.view.base" => Tool::Base,
+        "draw.view.projected" => Tool::Projected,
+        "draw.view.section" => Tool::Section,
+        "draw.view.detail" => Tool::Detail,
+        "draw.note" => Tool::Note,
+        _ if id.starts_with("draw.dimension") => Tool::Dimension,
         _ => return None,
     };
     let mut ui = DrawUi::new(tool);
     // The ribbon's dimension kinds: the kind (and for Arc to Arc, the far sides of two arcs).
     let (kind, arc) = match id {
-        "drawing.dimension.horizontal" => (1, 0),
-        "drawing.dimension.vertical" => (2, 0),
-        "drawing.dimension.aligned" => (3, 0),
-        "drawing.dimension.diameter" => (4, 0),
-        "drawing.dimension.radius" => (5, 0),
-        "drawing.dimension.angle" => (6, 0),
-        "drawing.dimension.arcs" => (1, 3),
-        "drawing.dimension.hole" => (4, 0),
+        "draw.dimension.horizontal" => (1, 0),
+        "draw.dimension.vertical" => (2, 0),
+        "draw.dimension.aligned" => (3, 0),
+        "draw.dimension.diameter" => (4, 0),
+        "draw.dimension.radius" => (5, 0),
+        "draw.dimension.angle" => (6, 0),
+        "draw.dimension.arcs" => (1, 3),
+        "draw.dimension.hole" => (4, 0),
         _ => (0, 0),
     };
     ui.dim_kind = kind;
-    ui.hole_note = id == "drawing.dimension.hole";
+    ui.hole_note = id == "draw.dimension.hole";
     ui.arc = arc;
     ui.status = Some(match id {
-        "drawing.create" => "new".into(),
+        "draw.create" => "new".into(),
         // The ribbon's flat pattern view: added once the drawing is known.
-        "drawing.view.flat" => "flat".into(),
+        "draw.view.flat" => "flat".into(),
         _ => String::new(),
     });
     Some((Kind::Drawing(Box::new(ui)), vec![]))
@@ -319,7 +319,7 @@ fn run(app: &mut SolveApp, k: &mut DrawUi, cmd: &str, p: Value) -> Option<Value>
 
 /// A new, empty drawing (its views are put by hand); the base view tool takes over.
 fn new_drawing(app: &mut SolveApp, k: &mut DrawUi) -> Option<u64> {
-    let id = run(app, k, "drawing.create", json!({"views": "none"})).and_then(|v| v["drawing"].as_u64());
+    let id = run(app, k, "draw.create", json!({"views": "none"})).and_then(|v| v["drawing"].as_u64());
     if id.is_some() && matches!(k.tool, Tool::Select | Tool::Projected | Tool::Section | Tool::Detail | Tool::Dimension) {
         k.set_tool(Tool::Base);
     }
@@ -336,8 +336,8 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
     }
     if k.drawing.is_none_or(|id| !app.session.doc.drawings.iter().any(|d| d.id == id)) {
         k.drawing = if wants_new || app.session.doc.drawings.is_empty() {
-            if app.session.world_state().bodies.is_empty() {
-                k.status = Some(crate::i18n::tr_label("Model a part first: a drawing shows its bodies").to_string());
+            if app.session.world_state().map(|w| w.bodies.is_empty()).unwrap_or(true) {
+                k.status = Some(solidcraft_ui_text::tr_label("Model a part first: a drawing shows its bodies").to_string());
                 None
             } else {
                 new_drawing(app, k)
@@ -351,8 +351,14 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
             k.set_tool(Tool::Base);
         }
     }
-    let names: Vec<String> =
-        app.session.doc.drawings.iter().map(|d| d.name.clone()).chain(std::iter::once(crate::i18n::tr_label("New drawing…").to_string())).collect();
+    let names: Vec<String> = app
+        .session
+        .doc
+        .drawings
+        .iter()
+        .map(|d| d.name.clone())
+        .chain(std::iter::once(solidcraft_ui_text::tr_label("New drawing…").to_string()))
+        .collect();
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut pick = app.session.doc.drawings.iter().position(|d| Some(d.id) == k.drawing).unwrap_or(0);
     let before = pick;
@@ -383,11 +389,11 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
             vec![String::new()]
         };
         if bodies.is_empty() {
-            run(app, k, "drawing.view.flat", json!({"drawing": id}));
+            run(app, k, "draw.view.flat", json!({"drawing": id}));
         }
         for body in bodies {
             let p = if body.is_empty() { json!({"drawing": id}) } else { json!({"drawing": id, "body": body}) };
-            if let Some(v) = run(app, k, "drawing.view.flat", p) {
+            if let Some(v) = run(app, k, "draw.view.flat", p) {
                 k.selected = v["view"].as_u64();
             }
         }
@@ -420,7 +426,7 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
             }
             Tool::Projected => {
                 let parent = k.parent.and_then(|p| d.view(p));
-                let name = parent.map(|v| view_name(&d, v)).unwrap_or_else(|| crate::i18n::tr_label("— click a view —").to_string());
+                let name = parent.map(|v| view_name(&d, v)).unwrap_or_else(|| solidcraft_ui_text::tr_label("— click a view —").to_string());
                 ui_kit::row(ui, "From view", |ui| ui.label(name));
             }
             Tool::Dimension => {
@@ -446,14 +452,14 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
             }
             _ => {}
         }
-        ui_kit::text(ui, crate::i18n::tr_label(hint(k)), ui_kit::Text::Hint("drw_tool_hint"));
+        ui_kit::text(ui, solidcraft_ui_text::tr_label(hint(k)), ui_kit::Text::Hint("drw_tool_hint"));
         let keys = match k.tool {
             Tool::Dimension | Tool::Section => "Space: the next thing under the pointer · Backspace: back one pick · Esc: cancel",
             Tool::Projected => "Shift: put it anywhere (not lined up) · Esc: done",
             Tool::Select => "Shift while dragging: off its line (free) · Delete: remove",
             _ => "Esc: cancel",
         };
-        ui_kit::text(ui, crate::i18n::tr_label(keys), ui_kit::Text::Hint("drw_tool_keys"));
+        ui_kit::text(ui, solidcraft_ui_text::tr_label(keys), ui_kit::Text::Hint("drw_tool_keys"));
     });
 
     // ---- the selected view ----
@@ -463,14 +469,14 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
             for (tool, label) in
                 [(Tool::Base, "Base view"), (Tool::Projected, "Projected view"), (Tool::Section, "Section"), (Tool::Detail, "Detail")]
             {
-                if ui_kit::button(ui, crate::i18n::tr_label(label), ui_kit::Button::Small).clicked() {
+                if ui_kit::button(ui, solidcraft_ui_text::tr_label(label), ui_kit::Button::Small).clicked() {
                     k.set_tool(tool);
                 }
             }
             // A sheet metal part's flat pattern, as cut, with its bend lines.
             if !app.session.model.state().sheets.is_empty()
-                && ui_kit::button(ui, crate::i18n::tr_label("Flat Pattern"), ui_kit::Button::Small).clicked()
-                && let Some(v) = run(app, k, "drawing.view.flat", json!({"drawing": id}))
+                && ui_kit::button(ui, solidcraft_ui_text::tr_label("Flat Pattern"), ui_kit::Button::Small).clicked()
+                && let Some(v) = run(app, k, "draw.view.flat", json!({"drawing": id}))
             {
                 k.selected = v["view"].as_u64();
             }
@@ -483,8 +489,8 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
             k.piece = k.piece.min(pieces.len() - 1);
             choice_row(ui, "ui.fitting_piece", "drw_fitting_piece", &mut k.piece, &labels);
             ui.horizontal_wrapped(|ui| {
-                let one = ui_kit::button(ui, crate::i18n::tr_label("ui.fitting_piece_pattern"), ui_kit::Button::Small).clicked();
-                let all = ui_kit::button(ui, crate::i18n::tr_label("ui.fitting_all_patterns"), ui_kit::Button::Small).clicked();
+                let one = ui_kit::button(ui, solidcraft_ui_text::tr_label("ui.fitting_piece_pattern"), ui_kit::Button::Small).clicked();
+                let all = ui_kit::button(ui, solidcraft_ui_text::tr_label("ui.fitting_all_patterns"), ui_kit::Button::Small).clicked();
                 let chosen = pieces.get(k.piece).map(|p| p.feature);
                 let bodies: Vec<String> = if all {
                     pieces.iter().filter(|p| Some(p.feature) == chosen).map(|p| p.body.clone()).collect()
@@ -494,14 +500,14 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
                     Vec::new()
                 };
                 for body in bodies {
-                    if let Some(v) = run(app, k, "drawing.view.flat", json!({"drawing": id, "body": body})) {
+                    if let Some(v) = run(app, k, "draw.view.flat", json!({"drawing": id, "body": body})) {
                         k.selected = v["view"].as_u64();
                     }
                 }
             });
         }
         let Some(v) = &selected else {
-            ui_kit::text(ui, crate::i18n::tr_label("Click a view to select it, drag it to move it"), ui_kit::Text::Hint("drw_views"));
+            ui_kit::text(ui, solidcraft_ui_text::tr_label("Click a view to select it, drag it to move it"), ui_kit::Text::Hint("drw_views"));
             return;
         };
         ui_kit::row(ui, "Selected", |ui| ui.label(view_name(&d, v)));
@@ -510,24 +516,24 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
             let b = o;
             choice_row(ui, "Orientation", "drw_vorient", &mut o, &ORIENTATION_LABELS);
             if o != b {
-                run(app, k, "drawing.view.edit", json!({"drawing": id, "view": v.id, "orientation": ORIENTATIONS.get(o)}));
+                run(app, k, "draw.view.edit", json!({"drawing": id, "view": v.id, "orientation": ORIENTATIONS.get(o)}));
             }
         }
         let mut hidden = v.hidden;
         if ui_kit::checkbox(ui, "Hidden edges", &mut hidden).changed() {
-            run(app, k, "drawing.view.edit", json!({"drawing": id, "view": v.id, "hidden": hidden}));
+            run(app, k, "draw.view.edit", json!({"drawing": id, "view": v.id, "hidden": hidden}));
         }
         if matches!(&v.kind, ViewKind::Projected { side, .. } if side != "iso") || matches!(v.kind, ViewKind::Section { .. }) {
             let mut lined = !v.free;
             if ui_kit::checkbox(ui, "Lined up with its parent", &mut lined).changed() {
                 // Lined up again: back on its parent's line where it is.
-                run(app, k, "drawing.view.edit", json!({"drawing": id, "view": v.id, "free": !lined, "at": v.at}));
+                run(app, k, "draw.view.edit", json!({"drawing": id, "view": v.id, "free": !lined, "at": v.at}));
             }
         }
         if let ViewKind::Section { flip, .. } = &v.kind {
             let mut f = *flip;
             if ui_kit::checkbox(ui, "Look the other way", &mut f).changed() {
-                run(app, k, "drawing.view.edit", json!({"drawing": id, "view": v.id, "flip": f}));
+                run(app, k, "draw.view.edit", json!({"drawing": id, "view": v.id, "flip": f}));
             }
         }
         let own: Vec<&str> = std::iter::once("Sheet's").chain(SCALES.iter().copied()).collect();
@@ -536,17 +542,17 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
         choice_row(ui, "View scale", "drw_vscale", &mut sc, &own);
         if sc != b {
             let text = sc.checked_sub(1).and_then(|i| SCALES.get(i)).copied().unwrap_or("");
-            run(app, k, "drawing.view.edit", json!({"drawing": id, "view": v.id, "scale": text}));
+            run(app, k, "draw.view.edit", json!({"drawing": id, "view": v.id, "scale": text}));
         }
         ui.horizontal(|ui| {
             if !matches!(v.kind, ViewKind::Flat { .. })
-                && ui_kit::button(ui, crate::i18n::tr_label("Project from it"), ui_kit::Button::Small).clicked()
+                && ui_kit::button(ui, solidcraft_ui_text::tr_label("Project from it"), ui_kit::Button::Small).clicked()
             {
                 k.parent = Some(v.id);
                 k.set_tool(Tool::Projected);
             }
-            if ui_kit::button(ui, crate::i18n::tr_label("Delete view"), ui_kit::Button::Small).clicked() {
-                run(app, k, "drawing.view.delete", json!({"drawing": id, "view": v.id}));
+            if ui_kit::button(ui, solidcraft_ui_text::tr_label("Delete view"), ui_kit::Button::Small).clicked() {
+                run(app, k, "draw.view.delete", json!({"drawing": id, "view": v.id}));
                 k.selected = None;
             }
         });
@@ -560,7 +566,7 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
         let mut edit: Option<Value> = None;
         let mut gone = false;
         ui_kit::section(ui, "drw_dimension", "Dimension", true, |ui| {
-            let (enter, _) = text_row(ui, "Text", &mut text, crate::i18n::tr_label("<> is the value"));
+            let (enter, _) = text_row(ui, "Text", &mut text, solidcraft_ui_text::tr_label("<> is the value"));
             let idle = !ui.ctx().memory(|m| m.focused().is_some());
             if (enter || idle) && text != x.text {
                 edit = Some(json!({"text": text.clone()}));
@@ -580,20 +586,20 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
                     edit = Some(json!({ "arc": arc }));
                 }
             }
-            ui_kit::text(ui, crate::i18n::tr_label("Drag its text to move it"), ui_kit::Text::Hint("drw_dim_hint"));
-            if ui_kit::button(ui, crate::i18n::tr_label("Delete dimension"), ui_kit::Button::Normal).clicked() {
+            ui_kit::text(ui, solidcraft_ui_text::tr_label("Drag its text to move it"), ui_kit::Text::Hint("drw_dim_hint"));
+            if ui_kit::button(ui, solidcraft_ui_text::tr_label("Delete dimension"), ui_kit::Button::Normal).clicked() {
                 gone = true;
             }
         });
         if gone {
-            run(app, k, "drawing.dimension.delete", json!({"drawing": id, "dimension": dim_id}));
+            run(app, k, "draw.dimension.delete", json!({"drawing": id, "dimension": dim_id}));
             k.dim = None;
         } else {
             k.dim = Some((dim_id, text, tol));
             if let Some(Value::Object(mut p)) = edit {
                 p.insert("drawing".into(), json!(id));
                 p.insert("dimension".into(), json!(dim_id));
-                run(app, k, "drawing.dimension.edit", Value::Object(p));
+                run(app, k, "draw.dimension.edit", Value::Object(p));
             }
         }
     }
@@ -605,17 +611,17 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
         let b = size;
         choice_row(ui, "Size", "drw_size", &mut size, &sizes);
         if size != b {
-            run(app, k, "drawing.edit", json!({"drawing": id, "size": sizes.get(size)}));
+            run(app, k, "draw.edit", json!({"drawing": id, "size": sizes.get(size)}));
         }
         let mut landscape = d.sheet.landscape;
         if ui_kit::checkbox(ui, "Landscape", &mut landscape).changed() {
-            run(app, k, "drawing.edit", json!({"drawing": id, "landscape": landscape}));
+            run(app, k, "draw.edit", json!({"drawing": id, "landscape": landscape}));
         }
         let mut scale = SCALES.iter().position(|s| *s == d.scale).unwrap_or(3);
         let b = scale;
         choice_row(ui, "Scale", "drw_scale", &mut scale, SCALES);
         if scale != b {
-            run(app, k, "drawing.edit", json!({"drawing": id, "scale": SCALES.get(scale)}));
+            run(app, k, "draw.edit", json!({"drawing": id, "scale": SCALES.get(scale)}));
         }
         // The dimensions' text (and arrowheads in proportion).
         const HEIGHTS: [&str; 5] = ["2.5", "3.5", "5", "7", "10"];
@@ -625,14 +631,14 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
         choice_row(ui, "Dimension text (mm)", "drw_text_h", &mut hi, &HEIGHTS);
         if hi != b {
             let h: f64 = HEIGHTS.get(hi).and_then(|x| x.parse().ok()).unwrap_or(3.5);
-            run(app, k, "drawing.edit", json!({"drawing": id, "text_height": h}));
+            run(app, k, "draw.edit", json!({"drawing": id, "text_height": h}));
         }
         let projections = ["First angle (ISO E)", "Third angle (ISO A)"];
         let mut proj = usize::from(d.projection == solidcraft_engine::doc::model_drawing::Projection::Third);
         let b = proj;
         choice_row(ui, "Projection", "drw_proj", &mut proj, &projections);
         if proj != b {
-            run(app, k, "drawing.edit", json!({"drawing": id, "projection": if proj == 1 { "third" } else { "first" }}));
+            run(app, k, "draw.edit", json!({"drawing": id, "projection": if proj == 1 { "third" } else { "first" }}));
         }
     });
 
@@ -646,7 +652,7 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
         let stored: Vec<String> = tb.fields_mut().iter().map(|(_, v)| v.to_string()).collect();
         let mut changed: Option<(&str, String)> = None;
         for (((key, label), value), stored) in TITLE_FIELDS.iter().zip(k.title.iter_mut()).zip(&stored) {
-            let (enter, _) = text_row(ui, label, value, if *key == "material" { crate::i18n::tr_label("from the part") } else { "" });
+            let (enter, _) = text_row(ui, label, value, if *key == "material" { solidcraft_ui_text::tr_label("from the part") } else { "" });
             if let Some(at) = crate::scenario::handle_at(&format!("dialog:{label}")) {
                 crate::scenario::publish_handle(&format!("dialog:title:{key}"), at);
             }
@@ -659,14 +665,14 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
         if let Some((key, value)) = changed {
             let mut title = serde_json::Map::new();
             title.insert(key.into(), json!(value));
-            run(app, k, "drawing.edit", json!({"drawing": id, "title": title}));
+            run(app, k, "draw.edit", json!({"drawing": id, "title": title}));
         }
     });
 
     // ---- export ----
     ui_kit::section(ui, "drw_export", "Export", true, |ui| {
         ui.horizontal(|ui| {
-            for (ext, cmd) in [("pdf", "drawing.export_pdf"), ("dxf", "drawing.export_dxf")] {
+            for (ext, cmd) in [("pdf", "draw.export_pdf"), ("dxf", "draw.export_dxf")] {
                 if ui_kit::button(ui, format!("{}…", ext.to_ascii_uppercase()), ui_kit::Button::Normal).clicked() {
                     app.pick_save_command(&format!("{}.{ext}", d.name), &[ext], cmd, json!({"drawing": id}));
                 }
@@ -675,14 +681,16 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut DrawUi) -> bool {
         ui.horizontal(|ui| {
             // Every drawing of the design, a page each at its own paper size, in one PDF.
             if app.session.doc.drawings.len() > 1
-                && ui_kit::button(ui, crate::i18n::tr_label("ui.drawing_all_sheets_pdf"), ui_kit::Button::Normal).clicked()
+                && ui_kit::button(ui, solidcraft_ui_text::tr_label("ui.drawing_all_sheets_pdf"), ui_kit::Button::Normal).clicked()
             {
-                app.pick_save_command(&format!("{}.pdf", d.name), &["pdf"], "drawing.export_pdf", json!({"all": true}));
+                app.pick_save_command(&format!("{}.pdf", d.name), &["pdf"], "draw.export_pdf", json!({"all": true}));
             }
             // Print: the sheet's true-size PDF, opened in the system's PDF viewer to print from.
-            if cfg!(not(target_arch = "wasm32")) && ui_kit::button(ui, crate::i18n::tr_label("ui.drawing_print"), ui_kit::Button::Normal).clicked() {
+            if cfg!(not(target_arch = "wasm32"))
+                && ui_kit::button(ui, solidcraft_ui_text::tr_label("ui.drawing_print"), ui_kit::Button::Normal).clicked()
+            {
                 let path = print_path(&d.name);
-                if run(app, k, "drawing.export_pdf", json!({"drawing": id, "path": path})).is_some() {
+                if run(app, k, "draw.export_pdf", json!({"drawing": id, "path": path})).is_some() {
                     k.status = open_in_viewer(&path).err();
                 }
             }
@@ -720,12 +728,12 @@ fn open_in_viewer(path: &str) -> Result<(), String> {
         c.arg(path);
         c
     };
-    command.spawn().map(|_| ()).map_err(|e| format!("{}: {e} ({path})", crate::i18n::tr_label("ui.drawing_print_failed")))
+    command.spawn().map(|_| ()).map_err(|e| format!("{}: {e} ({path})", solidcraft_ui_text::tr_label("ui.drawing_print_failed")))
 }
 
 /// A view's name for the panel: its kind and orientation or label.
 fn view_name(d: &solidcraft_engine::doc::model_drawing::Drawing, v: &solidcraft_engine::doc::model_drawing::DrawView) -> String {
-    let tr = crate::i18n::tr_label;
+    let tr = solidcraft_ui_text::tr_label;
     match &v.kind {
         ViewKind::Base { orientation } => {
             let o = ORIENTATIONS.iter().position(|x| x == orientation).and_then(|i| ORIENTATION_LABELS.get(i)).copied().unwrap_or("Front");
@@ -774,7 +782,7 @@ fn drawn(app: &mut SolveApp, k: &mut DrawUi) -> Option<std::sync::Arc<Value>> {
     let id = k.drawing?;
     let key = (app.session.revision, id);
     if k.drawn.as_ref().map(|(kk, _)| *kk) != Some(key) {
-        let v = app.session.execute("drawing.render", &json!({"drawing": id})).ok()?;
+        let v = app.session.execute("draw.render", &json!({"drawing": id})).ok()?;
         k.drawn = Some(((app.session.revision, id), std::sync::Arc::new(v)));
         k.previews.clear();
     }
@@ -788,7 +796,7 @@ fn preview(app: &mut SolveApp, k: &mut DrawUi, p: Value) -> Option<([f64; 2], [f
     if let Some((_, f)) = k.previews.iter().find(|(kk, _)| *kk == key) {
         return *f;
     }
-    let f = app.session.execute("drawing.view.preview", &p).ok().and_then(|v| Some((read2(&v["min"])?, read2(&v["max"])?)));
+    let f = app.session.execute("draw.view.preview", &p).ok().and_then(|v| Some((read2(&v["min"])?, read2(&v["max"])?)));
     if k.previews.len() > 32 {
         k.previews.remove(0);
     }
@@ -1090,13 +1098,13 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
     let t = Tokens::get();
     painter.rect_filled(rect, 0.0, t.panel);
     let Some(v) = drawn(app, k) else {
-        painter.text(rect.center(), Align2::CENTER_CENTER, crate::i18n::tr_label("No drawing"), FontId::proportional(t.font_body), t.text_dim);
+        painter.text(rect.center(), Align2::CENTER_CENTER, solidcraft_ui_text::tr_label("No drawing"), FontId::proportional(t.font_body), t.text_dim);
         return true;
     };
     let (w, h) = (v["width"].as_f64().unwrap_or(420.0), v["height"].as_f64().unwrap_or(297.0));
     let panel_left = painter
         .ctx()
-        .memory(|m| m.area_rect(egui::Id::new(("sc_dialog", "DRAWING"))))
+        .memory(|m| m.area_rect(egui::Id::unique(("sc_dialog", "DRAWING"))))
         .map(|panel| panel.left())
         .unwrap_or(rect.right() - crate::frame::DIALOG_MAX_W);
     let area = Rect::from_min_max(rect.min + vec2(20.0, 20.0), pos2(panel_left.min(rect.right()) - 20.0, rect.bottom() - 20.0));
@@ -1374,9 +1382,9 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
         }
         // What it is, and that Space goes to the next when there are more there.
         if let Some(at) = cursor {
-            let mut text = crate::i18n::tr_label(kind_label(k.hover_kind)).to_string();
+            let mut text = solidcraft_ui_text::tr_label(kind_label(k.hover_kind)).to_string();
             if k.choices > 1 {
-                text = format!("{text}  {}/{} · {}", k.cycle % k.choices + 1, k.choices, crate::i18n::tr_label("Space: next"));
+                text = format!("{text}  {}/{} · {}", k.cycle % k.choices + 1, k.choices, solidcraft_ui_text::tr_label("Space: next"));
             }
             painter.text(to(at) + vec2(14.0, 14.0), Align2::LEFT_TOP, text, FontId::proportional(t.font_label), t.accent);
         }
@@ -1423,7 +1431,7 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
                 if let Some(s) = p.get("scale") {
                     q["scale"] = s.clone();
                 }
-                put = Some(("drawing.view.base", q));
+                put = Some(("draw.view.base", q));
             }
             Tool::Projected => {
                 if let Some(parent) = k.parent
@@ -1452,7 +1460,7 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
                     if shift_held && side != "iso" {
                         q["free"] = json!(true);
                     }
-                    put = Some(("drawing.view.projected", q));
+                    put = Some(("draw.view.projected", q));
                 }
             }
             Tool::Section if k.picks.len() == 1 => {
@@ -1476,7 +1484,7 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
                     let place = lined(at, parent_at, line);
                     let f = preview(app, k, json!({"drawing": did, "kind": "section", "parent": parent, "line": [a, b]}));
                     warning = warning.or(frame_at(f, place));
-                    put = Some(("drawing.view.section", json!({"drawing": did, "parent": parent, "line": [a, b], "at": place})));
+                    put = Some(("draw.view.section", json!({"drawing": did, "parent": parent, "line": [a, b], "at": place})));
                 }
             }
             Tool::Detail if k.picks.len() == 1 => {
@@ -1490,14 +1498,14 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
                 if let Some(parent) = k.pick_view {
                     let f = preview(app, k, json!({"drawing": did, "kind": "detail", "parent": parent, "center": c, "radius": r}));
                     warning = warning.or(frame_at(f, at));
-                    put = Some(("drawing.view.detail", json!({"drawing": did, "parent": parent, "center": c, "radius": r, "at": at})));
+                    put = Some(("draw.view.detail", json!({"drawing": did, "parent": parent, "center": c, "radius": r, "at": at})));
                 }
             }
             Tool::Dimension if k.dim_ready() => {
                 if let Some(p) = dim_command(k, did, at) {
                     let th = drawing(app, k).map_or(3.5, |dd| dd.dim_text());
                     dim_preview(painter, k, &v, at, &to, scale, th, guide);
-                    put = Some(("drawing.dimension", p));
+                    put = Some(("draw.dimension", p));
                 }
             }
             _ => {}
@@ -1505,7 +1513,7 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
     }
 
     if let (Some(wn), Some(at)) = (warning, cursor) {
-        painter.text(to(at) + vec2(14.0, -14.0), Align2::LEFT_BOTTOM, crate::i18n::tr_label(wn), FontId::proportional(t.font_label), t.error);
+        painter.text(to(at) + vec2(14.0, -14.0), Align2::LEFT_BOTTOM, solidcraft_ui_text::tr_label(wn), FontId::proportional(t.font_label), t.error);
     }
     // Input: only where the viewport itself is under the pointer (not the panel or a menu).
     let (pressed, released, down, secondary) =
@@ -1539,9 +1547,9 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
         && let Some(did) = did
     {
         if let Some((dim, ..)) = k.dim.take() {
-            run(app, k, "drawing.dimension.delete", json!({"drawing": did, "dimension": dim}));
+            run(app, k, "draw.dimension.delete", json!({"drawing": did, "dimension": dim}));
         } else if let Some(view) = k.selected.take() {
-            run(app, k, "drawing.view.delete", json!({"drawing": did, "view": view}));
+            run(app, k, "draw.view.delete", json!({"drawing": did, "view": view}));
         }
     }
     if let (Some(at), true) = (cursor, pressed) {
@@ -1561,7 +1569,7 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
             if breaks {
                 p["free"] = json!(true);
             }
-            run(app, k, "drawing.view.edit", p);
+            run(app, k, "draw.view.edit", p);
         }
         if let Some((dim, start)) = k.dim_drag.take()
             && let Some(now) = cursor
@@ -1576,7 +1584,7 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
                 .and_then(read2);
             if let Some(p) = text {
                 let to_at = [p[0] + now[0] - start[0], p[1] + now[1] - start[1]];
-                run(app, k, "drawing.dimension.edit", json!({"drawing": did, "dimension": dim, "place": to_at}));
+                run(app, k, "draw.dimension.edit", json!({"drawing": did, "dimension": dim, "place": to_at}));
             }
         }
     }
@@ -1803,11 +1811,11 @@ fn press(app: &mut SolveApp, k: &mut DrawUi, v: &Value, at: [f64; 2], put: Optio
         }
         Tool::Note => {
             if k.note.trim().is_empty() {
-                k.status = Some(crate::i18n::tr_label("Type the note's text first").to_string());
+                k.status = Some(solidcraft_ui_text::tr_label("Type the note's text first").to_string());
                 return;
             }
             let text = k.note.clone();
-            if run(app, k, "drawing.note", json!({"drawing": id, "at": at, "text": text})).is_some() {
+            if run(app, k, "draw.note", json!({"drawing": id, "at": at, "text": text})).is_some() {
                 k.note.clear();
             }
         }
@@ -1826,7 +1834,7 @@ fn press(app: &mut SolveApp, k: &mut DrawUi, v: &Value, at: [f64; 2], put: Optio
                 k.parent =
                     view_at(v, at).filter(|p| drawing(app, k).and_then(|d| d.view(*p)).is_some_and(|x| !matches!(x.kind, ViewKind::Flat { .. })));
                 if k.parent.is_none() {
-                    k.status = Some(crate::i18n::tr_label("Click a view to project from").to_string());
+                    k.status = Some(solidcraft_ui_text::tr_label("Click a view to project from").to_string());
                 }
                 return;
             }
@@ -1855,7 +1863,7 @@ fn press(app: &mut SolveApp, k: &mut DrawUi, v: &Value, at: [f64; 2], put: Optio
             }
             if k.picks.is_empty() {
                 let Some(view) = view_at(v, at) else {
-                    k.status = Some(crate::i18n::tr_label("Start inside a view").to_string());
+                    k.status = Some(solidcraft_ui_text::tr_label("Start inside a view").to_string());
                     return;
                 };
                 k.pick_view = Some(view);
@@ -1887,7 +1895,7 @@ fn press(app: &mut SolveApp, k: &mut DrawUi, v: &Value, at: [f64; 2], put: Optio
                     k.dim_picks.push(pick);
                     k.status = None;
                 }
-                None => k.status = Some(crate::i18n::tr_label("Nothing to measure there: click on an edge, a circle or a point").to_string()),
+                None => k.status = Some(solidcraft_ui_text::tr_label("Nothing to measure there: click on an edge, a circle or a point").to_string()),
             }
         }
     }
@@ -1928,7 +1936,7 @@ mod tests {
         let mut h = crate::scenario::Harness::new();
         h.app.run("solid.box", json!({"length": 100, "width": 50, "height": 20})).unwrap();
         h.app.run("solid.cylinder", json!({"diameter": 20, "height": 30, "base": [50, 25, -5], "operation": "cut"})).unwrap();
-        h.step(&json!({"start": "drawing.create"})).unwrap();
+        h.step(&json!({"start": "draw.create"})).unwrap();
         h.frames(4);
         h
     }
@@ -1937,12 +1945,11 @@ mod tests {
     fn with_views() -> crate::scenario::Harness {
         let mut h = editor();
         let d = h.app.session.doc.drawings[0].id;
-        h.app.run("drawing.edit", json!({"drawing": d, "scale": "1:1"})).unwrap();
-        let front =
-            h.app.run("drawing.view.base", json!({"drawing": d, "orientation": "front", "at": [120, 200]})).unwrap()["view"].as_u64().unwrap();
-        h.app.run("drawing.view.projected", json!({"drawing": d, "parent": front, "side": "below", "at": [120, 120]})).unwrap();
-        h.app.run("drawing.view.projected", json!({"drawing": d, "parent": front, "side": "right", "at": [240, 200]})).unwrap();
-        h.app.run("drawing.view.projected", json!({"drawing": d, "parent": front, "side": "iso", "at": [300, 110]})).unwrap();
+        h.app.run("draw.edit", json!({"drawing": d, "scale": "1:1"})).unwrap();
+        let front = h.app.run("draw.view.base", json!({"drawing": d, "orientation": "front", "at": [120, 200]})).unwrap()["view"].as_u64().unwrap();
+        h.app.run("draw.view.projected", json!({"drawing": d, "parent": front, "side": "below", "at": [120, 120]})).unwrap();
+        h.app.run("draw.view.projected", json!({"drawing": d, "parent": front, "side": "right", "at": [240, 200]})).unwrap();
+        h.app.run("draw.view.projected", json!({"drawing": d, "parent": front, "side": "iso", "at": [300, 110]})).unwrap();
         if let Some(Kind::Drawing(k)) = h.app.dialog.as_mut().map(|d| &mut d.kind) {
             k.set_tool(Tool::Select);
         }
@@ -1991,7 +1998,7 @@ mod tests {
         // Across the front view: the plate's lower corners (100 mm apart at 1:1, about (120, 200)).
         let dim = h
             .app
-            .run("drawing.dimension", json!({"drawing": d.id, "view": d.views[0].id, "kind": "horizontal", "points": [[70, 190], [170, 190]]}))
+            .run("draw.dimension", json!({"drawing": d.id, "view": d.views[0].id, "kind": "horizontal", "points": [[70, 190], [170, 190]]}))
             .ok()
             .and_then(|v| v["dimension"].as_u64());
         assert!(dim.is_some());
@@ -2014,7 +2021,7 @@ mod tests {
         h.app.run("sketch.circle.center", json!({"center": [0, 0], "radius": 30})).unwrap();
         h.app.run("sketch.finish", json!({})).unwrap();
         h.app.run("sheet.loft", json!({"sections": ["Square", "Round"]})).unwrap();
-        h.step(&json!({"start": "drawing.view.flat"})).unwrap();
+        h.step(&json!({"start": "draw.view.flat"})).unwrap();
         h.frames(4);
         let d = h.app.session.doc.drawings.first().cloned().unwrap();
         let flat = d.views.iter().find(|v| matches!(v.kind, ViewKind::Flat { .. })).map(|v| v.id);
@@ -2136,11 +2143,11 @@ mod tests {
     fn the_ribbon_dimension_kinds_open_the_tool_with_their_kind() {
         let mut h = with_views();
         for (id, kind, arc) in [
-            ("drawing.dimension", 0, 0),
-            ("drawing.dimension.vertical", 2, 0),
-            ("drawing.dimension.diameter", 4, 0),
-            ("drawing.dimension.arcs", 1, 3),
-            ("drawing.dimension.hole", 4, 0),
+            ("draw.dimension", 0, 0),
+            ("draw.dimension.vertical", 2, 0),
+            ("draw.dimension.diameter", 4, 0),
+            ("draw.dimension.arcs", 1, 3),
+            ("draw.dimension.hole", 4, 0),
         ] {
             h.app.dialog = None;
             h.step(&json!({"start": id})).unwrap();
@@ -2169,7 +2176,7 @@ mod tests {
         assert_eq!(d.dims.len(), 1, "{:?}", ui(&h).status);
         let x = &d.dims[0];
         assert_eq!(x.kind, solidcraft_engine::doc::model_drawing::DimKind::Horizontal);
-        let drawn = h.app.session.execute("drawing.render", &json!({"drawing": d.id})).unwrap();
+        let drawn = h.app.session.execute("draw.render", &json!({"drawing": d.id})).unwrap();
         let texts: Vec<String> =
             drawn["prims"].as_array().unwrap().iter().filter(|p| p["type"] == "text").filter_map(|p| p["text"].as_str().map(String::from)).collect();
         assert!(texts.iter().any(|t| t == "100"), "{texts:?}");
@@ -2183,7 +2190,7 @@ mod tests {
         click(&mut h, [150.0, 150.0]);
         let d = h.app.session.doc.drawings[0].clone();
         assert_eq!(d.dims.last().map(|x| x.kind), Some(solidcraft_engine::doc::model_drawing::DimKind::Diameter), "{:?}", ui(&h).status);
-        let drawn = h.app.session.execute("drawing.render", &json!({"drawing": d.id})).unwrap();
+        let drawn = h.app.session.execute("draw.render", &json!({"drawing": d.id})).unwrap();
         assert!(drawn["prims"].as_array().unwrap().iter().any(|p| p["text"] == "Ø20"));
     }
 
@@ -2192,7 +2199,7 @@ mod tests {
         let mut h = with_views();
         let d = h.app.session.doc.drawings.first().cloned().unwrap();
         let top = d.views.get(1).cloned().unwrap();
-        h.app.run("drawing.dimension", json!({"drawing": d.id, "view": top.id, "kind": "diameter", "points": [[130, 120]]})).unwrap();
+        h.app.run("draw.dimension", json!({"drawing": d.id, "view": top.id, "kind": "diameter", "points": [[130, 120]]})).unwrap();
         h.frames(3);
         let dim = h.app.session.doc.drawings[0].dims[0].id;
         let at = crate::scenario::handle_at(&format!("drawing:dim:{dim}")).unwrap();
@@ -2205,7 +2212,7 @@ mod tests {
         h.frames(3);
         assert!(h.app.session.doc.drawings[0].dims[0].at.is_some(), "{:?}", ui(&h).status);
         // Centre marks on the hole: chain lines in the top view.
-        let drawn = h.app.session.execute("drawing.render", &json!({"drawing": d.id})).unwrap();
+        let drawn = h.app.session.execute("draw.render", &json!({"drawing": d.id})).unwrap();
         assert!(drawn["prims"].as_array().is_some_and(|a| a.iter().filter(|p| p["style"] == "chain").count() >= 2));
     }
 
@@ -2219,7 +2226,7 @@ mod tests {
         for x in [30, 37] {
             h.app.run("solid.cylinder", json!({"diameter": 4, "height": 30, "base": [x, 25, -5], "operation": "cut"})).unwrap();
         }
-        h.step(&json!({"start": "drawing.create"})).unwrap();
+        h.step(&json!({"start": "draw.create"})).unwrap();
         h.frames(4);
         set(&mut h, |k| {
             k.orientation = 2; // top
@@ -2268,7 +2275,7 @@ mod tests {
             assert_eq!(d.dims.len(), before + 1, "{zoom}: {:?}", ui(&h).status);
             let x = d.dims.last().unwrap();
             assert!(x.refs.iter().all(|r| r.at == "center"), "{zoom}: {:?}", x.refs);
-            let drawn = h.app.session.execute("drawing.render", &json!({"drawing": d.id})).unwrap();
+            let drawn = h.app.session.execute("draw.render", &json!({"drawing": d.id})).unwrap();
             let dim_text = drawn["dims"].as_array().unwrap().last().unwrap()[1].clone();
             let near: Vec<&str> = drawn["prims"]
                 .as_array()

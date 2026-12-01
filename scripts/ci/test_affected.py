@@ -52,6 +52,11 @@ class Synthetic(unittest.TestCase):
     def test_reverse_dependencies_are_added(self):
         self.assertEqual(affected.select(SYNTH, ["crates/base/src/lib.rs"]), (False, ["base", "mid", "top"]))
 
+    def test_owners_leave_out_the_dependents(self):
+        self.assertEqual(affected.owners(SYNTH, ["crates/base/src/lib.rs", "docs/x.md"]), (False, {"base"}))
+        self.assertEqual(affected.owners(SYNTH, ["Cargo.lock", "crates/base/src/lib.rs"]), (True, {"base"}))
+        self.assertEqual(affected.select(SYNTH, ["Cargo.lock", "crates/base/src/lib.rs"]), (True, []))
+
     def test_unrelated_package_is_not_selected(self):
         full, pk = affected.select(SYNTH, ["crates/mid/Cargo.toml"])
         self.assertEqual((full, pk), (False, ["mid", "top"]))
@@ -110,8 +115,8 @@ class RealWorkspace(unittest.TestCase):
     def test_docs_only_selects_nothing(self):
         self.assertEqual(affected.select(self.meta, ["docs/book/src/dev/testing.md", "CONTRIBUTING.md"]), (False, []))
 
-    def test_goldens_select_the_engine_and_its_dependents_not_the_kernel(self):
-        full, pk = affected.select(self.meta, ["tests/robustness/goldens.json"])
+    def test_engine_test_data_selects_the_engine_and_its_dependents_not_the_kernel(self):
+        full, pk = affected.select(self.meta, ["tests/hole_matrix/known_failures.txt"])
         self.assertFalse(full)
         self.assertIn("solidcraft-engine", pk)
         self.assertNotIn("solidcraft-kernel", pk)
@@ -136,16 +141,8 @@ class RealWorkspace(unittest.TestCase):
     def test_unmapped_test_data_selects_full(self):
         self.assertEqual(affected.select(self.meta, ["tests/tools/x.json"]), (True, []))
 
-    def test_vendored_truck_selects_the_kernel_and_up_not_render(self):
-        full, pk = affected.select(self.meta, ["vendor/truck-shapeops/src/lib.rs"])
-        self.assertFalse(full)
-        self.assertIn("solidcraft-kernel", pk)
-        self.assertIn("solidcraft-engine", pk)
-        self.assertNotIn("solidcraft-render", pk)
-        self.assertNotIn("solidcraft-geom", pk)
-
-    def test_vendored_egui_wgpu_selects_the_ui_and_apps_not_the_kernel(self):
-        full, pk = affected.select(self.meta, ["vendor/egui-wgpu/src/winit.rs"])
+    def test_vendored_egui_selects_the_ui_and_apps_not_the_kernel(self):
+        full, pk = affected.select(self.meta, ["vendor/egui/crates/egui-wgpu/src/winit.rs"])
         self.assertFalse(full)
         self.assertIn("solidcraft-ui-egui", pk)
         self.assertIn("solidcraft", pk)

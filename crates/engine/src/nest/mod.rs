@@ -10,11 +10,13 @@
 
 pub mod raster;
 
+use solidcraft_geom::prelude::*;
 use std::collections::HashMap;
 
+use solidcore_record::{Loop2, Region2, Vec2};
 use solidcraft_doc::ModelState;
 use solidcraft_doc::nesting::{NestJob, NestLayout, NestPart, PartSource, Placement};
-use solidcraft_geom::{Loop2, Region2, Similarity2, Vec2};
+use solidcraft_geom::Similarity2;
 
 use raster::{Grid, Mask};
 

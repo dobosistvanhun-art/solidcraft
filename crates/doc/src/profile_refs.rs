@@ -1,38 +1,52 @@
 //! Exact profile references through analytic offset topology transitions.
+use solidcraft_geom::prelude::*;
 use std::collections::BTreeSet;
 
 use crate::{DocError, ProfileSel, Result, SolvedSketch, WholeProfileBoundary};
 
 const MAX_SELECTIONS: usize = 128;
+/// An exact model profile may have many independent spline-drawn holes (#18759). Its
+/// curve count and per-boundary sizes are still bounded below.
+const MAX_MODEL_WHOLE_HOLES: usize = 1024;
+/// Drawing fills retain their separate 128-hole policy until their own limits are reviewed.
+pub(crate) const WHOLE_MAX_HOLES: usize = 128;
+pub(crate) const WHOLE_MAX_BOUNDARY_CURVES: usize = 512;
+pub(crate) const WHOLE_MAX_TOTAL_CURVES: usize = 20_000;
+pub(crate) const WHOLE_MAX_ID_BYTES: usize = 512;
 
 fn whole_boundary(profile: &solidcraft_sketch::Profile) -> Option<WholeProfileBoundary> {
     let (outer, holes) = profile.whole_curve_boundaries()?;
     Some(WholeProfileBoundary { outer, holes })
 }
 
-fn validate_whole(profiles: &[WholeProfileBoundary]) -> Result<()> {
+pub(crate) fn validate_whole(profiles: &[WholeProfileBoundary]) -> Result<()> {
     if profiles.is_empty() || profiles.len() > MAX_SELECTIONS {
         return Err(DocError::Invalid("whole-source profile selection needs bounded unique profiles".into()));
     }
     let mut total = 0usize;
     let mut identities = BTreeSet::new();
     for profile in profiles {
-        if profile.holes.len() > 128 || !identities.insert((&profile.outer, &profile.holes)) {
-            return Err(DocError::Invalid("invalid whole-source profile holes or duplicate identity".into()));
+        if profile.holes.len() > MAX_MODEL_WHOLE_HOLES {
+            return Err(DocError::Invalid(format!("whole-source profile exceeds {MAX_MODEL_WHOLE_HOLES} holes")));
         }
-        let mut all = BTreeSet::new();
-        for boundary in std::iter::once(&profile.outer).chain(&profile.holes) {
+        if !identities.insert((&profile.outer, &profile.holes)) {
+            return Err(DocError::Invalid("whole-source profile has a duplicate identity".into()));
+        }
+        // Holes may share a curve: a curve that splits an island bounds two of its regions, and
+        // both are holes of the profile around the island (#17613). No hole shares the outer's.
+        let mut outer = BTreeSet::new();
+        for (hole, boundary) in std::iter::once(&profile.outer).chain(&profile.holes).enumerate() {
             total += boundary.len();
-            if boundary.is_empty() || boundary.len() > 512 || total > 20_000 {
+            if boundary.is_empty() || boundary.len() > WHOLE_MAX_BOUNDARY_CURVES || total > WHOLE_MAX_TOTAL_CURVES {
                 return Err(DocError::Invalid("whole-source boundary exceeds its identity budget".into()));
             }
             let mut previous = None;
             for curve in boundary {
                 if curve.is_empty()
-                    || curve.len() > 512
+                    || curve.len() > WHOLE_MAX_ID_BYTES
                     || curve.chars().any(char::is_control)
                     || previous.is_some_and(|previous| previous >= curve)
-                    || !all.insert(curve)
+                    || if hole == 0 { !outer.insert(curve) } else { outer.contains(curve) }
                 {
                     return Err(DocError::Invalid("whole-source boundary needs canonical disjoint curve identities".into()));
                 }
@@ -47,15 +61,21 @@ fn validate_whole(profiles: &[WholeProfileBoundary]) -> Result<()> {
 }
 
 fn whole_profile_indices(ss: &SolvedSketch, profiles: &[WholeProfileBoundary]) -> Result<Vec<usize>> {
+    whole_profile_indices_in(&ss.profiles, &ss.name, profiles)
+}
+
+/// Exact complete-boundary matching shared by model profiles and sheet fills.
+/// The caller must refuse an incomplete profile search before asking for picks.
+pub(crate) fn whole_profile_indices_in(solved: &[solidcraft_sketch::Profile], name: &str, profiles: &[WholeProfileBoundary]) -> Result<Vec<usize>> {
     validate_whole(profiles)?;
-    let current = ss.profiles.iter().map(whole_boundary).collect::<Vec<_>>();
+    let current = solved.iter().map(whole_boundary).collect::<Vec<_>>();
     profiles
         .iter()
         .map(|identity| {
             let mut matches = current.iter().enumerate().filter(|(_, candidate)| candidate.as_ref() == Some(identity));
-            let (index, _) = matches.next().ok_or_else(|| DocError::Unknown(format!("complete source profile in {}", ss.name)))?;
+            let (index, _) = matches.next().ok_or_else(|| DocError::Unknown(format!("complete source profile in {name}")))?;
             if matches.next().is_some() {
-                return Err(DocError::Invalid(format!("ambiguous complete source profile in {}", ss.name)));
+                return Err(DocError::Invalid(format!("ambiguous complete source profile in {name}")));
             }
             Ok(index)
         })
@@ -119,6 +139,22 @@ pub fn profile_fallback_notes(ss: &SolvedSketch, selection: &ProfileSel) -> Vec<
     profile_selection_indices_lenient(ss, selection).map(|(_, notes)| notes).unwrap_or_default()
 }
 
+/// A curve that is a line, an arc or a circle, and not the output of a free-form offset.
+fn is_analytic(sketch: &solidcraft_sketch::Sketch, id: &str) -> bool {
+    sketch.curves.iter().any(|curve| {
+        curve.id == id
+            && matches!(
+                curve.kind,
+                solidcraft_sketch::CurveKind::Line { .. } | solidcraft_sketch::CurveKind::Arc { .. } | solidcraft_sketch::CurveKind::Circle { .. }
+            )
+    }) && !sketch.freeform_offsets.iter().any(|offset| offset.output == id)
+}
+
+/// A loop made only of analytic curves: how many pieces each is cut into does not matter.
+fn is_analytic_loop(sketch: &solidcraft_sketch::Sketch, curves: &[String]) -> bool {
+    !curves.is_empty() && curves.iter().all(|id| is_analytic(sketch, id))
+}
+
 fn quoted(ids: &[String]) -> String {
     ids.iter().map(|id| format!("`{id}`")).collect::<Vec<_>>().join(", ")
 }
@@ -134,17 +170,32 @@ fn quoted(ids: &[String]) -> String {
 ///    them; a tie goes to the one with the fewest curves the loop did not have, and a tie left
 ///    after that is not guessed.
 ///
-/// Loops of offset curves and legacy graph-span multisets (a curve listed once per piece) keep
-/// their exact meaning and never fall back.
+/// Analytic loops (lines, arcs and circles only) may list a curve more than once, as the pieces a
+/// circle was cut into when the loop was saved; the repeats are one curve here, since a sketch
+/// edit changes how many pieces a curve has but not the region it bounds. The outputs of an
+/// analytic offset (`sketch.offsets`) take step 1 only: their loop closes on its own or the pick
+/// is lost, a partial match by identifiers never stands for it. Loops with free-form offset
+/// outputs, free curves (splines, ellipses, conics) and legacy graph-span multisets keep their
+/// exact meaning and never fall back.
 fn fallback_loop(ss: &SolvedSketch, curves: &[String]) -> Option<(Vec<usize>, String)> {
+    let sketch = &ss.sketch;
+    let analytic_loop = is_analytic_loop(sketch, curves);
+    let deduped: Vec<String> = if analytic_loop {
+        let mut seen = BTreeSet::new();
+        curves.iter().filter(|id| seen.insert(id.as_str())).cloned().collect()
+    } else {
+        curves.to_vec()
+    };
+    let curves = deduped.as_slice();
     let stored: BTreeSet<&str> = curves.iter().map(String::as_str).collect();
     if stored.is_empty() || stored.len() != curves.len() || curves.len() > 512 || ss.profiles.len() > 10_000 {
         return None;
     }
-    let sketch = &ss.sketch;
-    let offset =
-        |id: &str| sketch.offsets.iter().any(|offset| offset.owns_output(id)) || sketch.freeform_offsets.iter().any(|offset| offset.output == id);
-    if stored.iter().any(|id| offset(id)) {
+    if stored.iter().any(|id| sketch.freeform_offsets.iter().any(|offset| offset.output == *id)) {
+        return None;
+    }
+    let from_offset = stored.iter().any(|id| sketch.offsets.iter().any(|offset| offset.owns_output(id)));
+    if from_offset && !analytic_loop {
         return None;
     }
     let drawn = |id: &str| sketch.curves.iter().any(|curve| curve.id == id && !curve.construction && !curve.centerline);
@@ -178,6 +229,9 @@ fn fallback_loop(ss: &SolvedSketch, curves: &[String]) -> Option<(Vec<usize>, St
                 return Some((pieces, note));
             }
         }
+    }
+    if from_offset {
+        return None;
     }
     // 2. The closest loop by the curves it shares.
     let count = |profile: &solidcraft_sketch::Profile, inside: bool| {
@@ -230,9 +284,12 @@ fn selection_indices(ss: &SolvedSketch, selection: &ProfileSel, mut notes: Optio
                     }
                     indices.push(unique_profile(ss, &ss.sketch.offset_boundary(id)?)?);
                 } else {
-                    // Repeated saved IDs identify exact graph spans. Their multiplicity
-                    // must not silently turn into a whole-source certificate on resize.
+                    // Repeated saved IDs of free curves identify exact graph spans. Their
+                    // multiplicity must not silently turn into a whole-source certificate on
+                    // resize. Lines, arcs and circles are exempt: how many pieces such a curve is
+                    // cut into changes with every line drawn across it (#9368).
                     if curves.iter().collect::<BTreeSet<_>>().len() != curves.len()
+                        && !is_analytic_loop(&ss.sketch, curves)
                         && !ss.profiles.iter().any(|profile| same_ids(curves, &profile.outer_curves))
                     {
                         return Err(crate::curve_pick_error(solidcraft_sketch::CurvePick::Missing, curves, &ss.name));
@@ -277,7 +334,7 @@ fn selection_indices(ss: &SolvedSketch, selection: &ProfileSel, mut notes: Optio
                     .profiles
                     .iter()
                     .enumerate()
-                    .filter(|(_, profile)| profile.region.contains(*point))
+                    .filter(|(_, profile)| profile.contains(*point))
                     .min_by(|(_, a), (_, b)| a.area.total_cmp(&b.area))
                     .ok_or_else(|| DocError::Unknown(format!("profile at {:?} in {}", [point.x, point.y], ss.name)))?;
                 indices.push(index);
@@ -364,7 +421,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
     use super::*;
     use serde_json::json;
-    use solidcraft_geom::{Plane, Vec2};
+    use solidcore_record::{Plane, Vec2};
     use solidcraft_sketch::{Sketch, find_profiles, solve};
 
     fn rounded_source(sketch: &mut Sketch, radius: f64) -> Vec<(String, bool)> {
@@ -452,11 +509,16 @@ mod tests {
                         distance2: None,
                         start_offset: None,
                         through_all: false,
+                        second_follows_first: false,
                         taper: None,
+                        corner: Default::default(),
                         to: None,
                         to_offset: None,
                         from: None,
                         to_body_apart: false,
+                        from_level: false,
+                        picked_placements: Vec::new(),
+                        one_sided_direction: None,
                     },
                     operation: crate::Operation::NewBody,
                     targets: vec![],
@@ -505,7 +567,16 @@ mod tests {
         sketch.add_circle(Vec2::new(0., 0.), 3., None, Some("circle")).unwrap();
         let report = solve(&mut sketch);
         let profiles = find_profiles(&sketch);
-        let ss = SolvedSketch { feature: 1, name: "ordinary circle".into(), plane: Plane::XY, sketch, report, profiles, ends: Default::default() };
+        let ss = SolvedSketch {
+            feature: 1,
+            name: "ordinary circle".into(),
+            plane: Plane::XY,
+            sketch,
+            report,
+            profiles,
+            profiles_3d: Vec::new(),
+            ends: Default::default(),
+        };
         assert_eq!(ss.profiles.len(), 1);
         let indices = vec![0; 600];
         let selection = ProfileSel::Indices { indices: indices.clone() };
@@ -518,6 +589,27 @@ mod tests {
         assert_eq!(regions.len(), 600);
         assert!(regions.iter().all(|region| (region.area() - std::f64::consts::PI * 9.).abs() < 1e-9));
         assert!(profile_selection_indices(&ss, &ProfileSel::Indices { indices: vec![1] }).is_err());
+    }
+
+    /// An SVG-traced sketch can have hundreds of spline-bounded holes. The total curve
+    /// budget still bounds the validator, and drawing fills keep their separate limit.
+    #[test]
+    fn whole_source_accepts_many_spline_holes_within_curve_budget() {
+        let profile = |count: usize, edges: usize| WholeProfileBoundary {
+            outer: vec!["outer".to_string()],
+            holes: (0..count).map(|i| (0..edges).map(|edge| format!("h{i:04}-{edge:03}")).collect()).collect(),
+        };
+        assert_eq!(WHOLE_MAX_HOLES, 128, "the drawing-fill hole cap stays unchanged");
+        for count in [128, 129, 707, MAX_MODEL_WHOLE_HOLES] {
+            let large = profile(count, 4);
+            validate_whole(std::slice::from_ref(&large)).unwrap_or_else(|e| panic!("{count} holes should be accepted: {e}"));
+            let duplicate = validate_whole(&[large.clone(), large]).unwrap_err().to_string();
+            assert!(duplicate.contains("duplicate identity"), "{duplicate}");
+        }
+        let exceeded = validate_whole(&[profile(MAX_MODEL_WHOLE_HOLES + 1, 4)]).unwrap_err().to_string();
+        assert!(exceeded.contains("1024 holes"), "{exceeded}");
+        let too_many_curves = validate_whole(&[profile(MAX_MODEL_WHOLE_HOLES, 20)]).unwrap_err().to_string();
+        assert!(too_many_curves.contains("identity budget"), "{too_many_curves}");
     }
 
     #[test]
@@ -553,7 +645,7 @@ mod tests {
         }
         let report = solve(&mut sketch);
         let profiles = find_profiles(&sketch);
-        SolvedSketch { feature: 1, name: "S".into(), plane: Plane::XY, sketch, report, profiles, ends: Default::default() }
+        SolvedSketch { feature: 1, name: "S".into(), plane: Plane::XY, sketch, report, profiles, profiles_3d: Vec::new(), ends: Default::default() }
     }
 
     #[test]
@@ -635,11 +727,16 @@ mod tests {
                         distance2: None,
                         start_offset: None,
                         through_all: false,
+                        second_follows_first: false,
                         taper: None,
+                        corner: Default::default(),
                         to: None,
                         to_offset: None,
                         from: None,
                         to_body_apart: false,
+                        from_level: false,
+                        picked_placements: Vec::new(),
+                        one_sided_direction: None,
                     },
                     operation: crate::Operation::NewBody,
                     targets: vec![],

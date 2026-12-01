@@ -4,17 +4,17 @@
 //! primitives (mm on the sheet), which the drawing workspace paints and the PDF and DXF exports
 //! write.
 
+use solidcraft_geom::prelude::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
+use solidcore_record::{Plane, Vec2, Vec3};
 use solidcraft_doc::model_drawing::{DimKind, DimRef, DrawDim, DrawView, Drawing, Projection, ViewKind};
-use solidcraft_geom::{Aabb3, Mesh, Vec2, Vec3};
+use solidcraft_geom::{Aabb3, Mesh};
 use solidcraft_kernel::EdgeCircle;
-use solidcraft_render::Camera;
 
-use super::meshes::{Placement, Scene};
-use super::projection;
+use crate::mesh_lines::{Ask, Placement, Scene, View, drawn_edges, drawn_joins};
 
 /// How a line is drawn (ISO 128 line types).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -575,7 +575,76 @@ fn pickables(m: &Model, basis: &Basis, lines: &[(Vec2, Vec2, Style)], snaps: &mu
             break;
         }
     }
-    (points, edges)
+    (points, merge_collinear(edges, tol))
+}
+
+/// Straight edges that continue one another (on one line, meeting or overlapping, equally
+/// visible) as one edge: a line the model holds in pieces (split where a face meets it, a flat
+/// pattern's outline split at its bends) is picked, and dimensioned, whole. Its ends are the
+/// pieces' outermost ends, which are points of the view already. Past `MAX_MERGED` lines they are
+/// left as they are.
+fn merge_collinear(edges: Vec<PickEdge>, tol: f64) -> Vec<PickEdge> {
+    const MAX_MERGED: usize = 4000;
+    let (lines, mut out): (Vec<PickEdge>, Vec<PickEdge>) = edges.into_iter().partition(|x| x.kind == "line" && !x.curve && x.b.is_some());
+    if lines.len() > MAX_MERGED {
+        out.extend(lines);
+        return out;
+    }
+    let mut taken = vec![false; lines.len()];
+    for i in 0..lines.len() {
+        if taken.get(i).copied().unwrap_or(true) {
+            continue;
+        }
+        let Some(first) = lines.get(i) else { continue };
+        let Some(b0) = first.b else { continue };
+        let Some(dir) = (b0 - first.a).normalized() else {
+            out.push(first.clone());
+            continue;
+        };
+        let origin = first.a;
+        let along = |p: Vec2| (p - origin).dot(dir);
+        let off = |p: Vec2| (p - origin).cross(dir).abs();
+        let (mut lo, mut hi) = (0.0_f64, along(b0));
+        let (lo0, hi0) = (lo.min(hi), lo.max(hi));
+        (lo, hi) = (lo0, hi0);
+        if let Some(t) = taken.get_mut(i) {
+            *t = true;
+        }
+        // Grown until no further piece joins: pieces may come in any order.
+        loop {
+            let mut grew = false;
+            for (j, x) in lines.iter().enumerate() {
+                if taken.get(j).copied().unwrap_or(true) || x.hidden != first.hidden {
+                    continue;
+                }
+                let Some(xb) = x.b else { continue };
+                if off(x.a) > tol || off(xb) > tol {
+                    continue;
+                }
+                let (a, b) = (along(x.a), along(xb));
+                let (a, b) = (a.min(b), a.max(b));
+                if a > hi + tol || b < lo - tol {
+                    continue;
+                }
+                lo = lo.min(a);
+                hi = hi.max(b);
+                if let Some(t) = taken.get_mut(j) {
+                    *t = true;
+                }
+                grew = true;
+            }
+            if !grew {
+                break;
+            }
+        }
+        let mut merged = first.clone();
+        if (lo, hi) != (lo0, hi0) {
+            merged.a = origin + dir * lo;
+            merged.b = Some(origin + dir * hi);
+        }
+        out.push(merged);
+    }
+    out
 }
 
 /// A point a dimension may measure, as it lands in a view.
@@ -608,7 +677,8 @@ fn virtual_sharp(circles: &[Option<EdgeCircle>], mesh: &Mesh, i: usize) -> Optio
         return None;
     }
     let tol = (c.radius * 1e-4).max(1e-7);
-    // The straight edge leaving `end` (other than the arc): its direction away from it.
+    // The straight edge leaving `end` (other than the arc) in the arc's plane: its direction away
+    // from it. (A round's own straight sides, along its axis, leave the same ends.)
     let away = |end: Vec3| -> Option<Vec3> {
         mesh.edges.iter().enumerate().filter(|(j, _)| *j != i).find_map(|(_, e)| {
             let (a, b) = (*e.first()?, *e.last()?);
@@ -616,13 +686,14 @@ fn virtual_sharp(circles: &[Option<EdgeCircle>], mesh: &Mesh, i: usize) -> Optio
             if !straight {
                 return None;
             }
-            if a.dist(end) < tol {
+            let d = if a.dist(end) < tol {
                 (b - a).normalized()
             } else if b.dist(end) < tol {
                 (a - b).normalized()
             } else {
                 None
-            }
+            }?;
+            (d.dot(*c.axis).abs() < 1e-6).then_some(d)
         })
     };
     let (d1, d2) = (away(c.start)?, away(c.end)?);
@@ -667,16 +738,6 @@ impl Basis {
     pub fn project(&self, p: Vec3) -> Vec2 {
         let d = p - self.center;
         Vec2::new(d.dot(self.r), d.dot(self.u))
-    }
-    /// The camera that projects like this (orthographic).
-    fn camera(&self, radius: f64) -> Camera {
-        let b = self.b;
-        let pitch = b.z.clamp(-1.0, 1.0).asin();
-        let yaw = if b.x.hypot(b.y) > 1e-9 { (-b.x).atan2(-b.y) } else { (-self.r.y).atan2(self.r.x) };
-        let mut cam = Camera { target: self.center, yaw, pitch, roll: 0.0, distance: radius * 4.0 + 10.0, fov: 0.0, ..Camera::default() };
-        let (r0, u0, _) = cam.basis();
-        cam.roll = self.r.dot(u0).atan2(self.r.dot(r0));
-        cam
     }
 }
 
@@ -744,7 +805,7 @@ fn projected(parent: &Basis, side: &str, method: Projection) -> Option<Basis> {
 /// size and up, far below a line's width on the sheet) and the split tried again.
 fn split_for_section(
     body: &solidcraft_kernel::Body,
-    plane: &solidcraft_geom::Plane,
+    plane: &solidcore_record::Plane,
     arrow: Vec3,
     size: f64,
 ) -> Result<Vec<solidcraft_kernel::Body>, String> {
@@ -753,7 +814,7 @@ fn split_for_section(
         Err(e) => e.to_string(),
     };
     for k in [1e-5, -1e-5, 1e-4, -1e-4, 1e-3] {
-        let moved = solidcraft_geom::Plane { origin: plane.origin + arrow * (size.max(1.0) * k), ..*plane };
+        let moved = solidcore_record::Plane { origin: plane.origin + arrow * (size.max(1.0) * k), ..*plane };
         if let Ok(p) = solidcraft_kernel::split_by_plane(body, &moved) {
             return Ok(p);
         }
@@ -892,14 +953,14 @@ fn fitting_view(body: &str, pat: &solidcraft_doc::fitting::Pattern) -> Result<Vi
 }
 
 fn flat_view(s: &crate::Session, d: &Drawing, body: &str) -> Result<ViewGeom, String> {
-    use solidcraft_geom::Seg2;
+    use solidcore_record::Seg2;
     if let Some(pat) = fitting_piece(s, body) {
         return fitting_view(body, &pat);
     }
     let st = s.model.state();
     let sh = flat_sheet(&st, d, body)?;
     let regions = sh.flat_regions().map_err(|e| e.to_string())?;
-    let loops: Vec<&solidcraft_geom::Loop2> = regions.iter().flat_map(|r| std::iter::once(&r.outer).chain(&r.holes)).collect();
+    let loops: Vec<&solidcore_record::Loop2> = regions.iter().flat_map(|r| std::iter::once(&r.outer).chain(&r.holes)).collect();
     let pieces: Vec<Vec<Vec<Vec2>>> = loops.iter().map(|l| l.segs.iter().map(|g| g.polyline(0.01)).collect()).collect();
     let (mut lo, mut hi) = (Vec2::new(f64::INFINITY, f64::INFINITY), Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY));
     for p in pieces.iter().flatten().flatten() {
@@ -1056,6 +1117,16 @@ fn flat_view(s: &crate::Session, d: &Drawing, body: &str) -> Result<ViewGeom, St
             break;
         }
     }
+    // The outline's straight pieces split at the bends are one edge each line, with its middle.
+    let edges = merge_collinear(edges, 1e-4);
+    for e in edges.iter().filter(|x| x.kind == "line") {
+        let Some(b) = e.b else { continue };
+        let m = (e.a + b) * 0.5;
+        if !points.iter().any(|q| q.kind == "mid" && q.at.dist(m) < 1e-6) {
+            points.push(PickPoint { at: m, kind: "mid", hidden: false });
+            snaps.push(snap(m + c, "flat".into(), None));
+        }
+    }
     Ok(ViewGeom { basis, lines, snaps, marks, axes: Vec::new(), notes, points, edges, section: None })
 }
 
@@ -1097,7 +1168,7 @@ fn view_cached(m: &Model, key: String, make: impl FnOnce() -> Result<ViewGeom, S
 }
 
 pub(crate) fn model(s: &crate::Session, d: &Drawing) -> Result<Model, String> {
-    let world = s.world_state();
+    let world = s.world_state().map_err(|e| e.to_string())?;
     let mut bodies = Vec::new();
     let mut circles = Vec::new();
     let mut bounds = Aabb3::EMPTY;
@@ -1124,22 +1195,23 @@ fn scene(meshes: Vec<Arc<Mesh>>) -> Scene {
     let placements = meshes
         .iter()
         .enumerate()
-        .map(|(i, m)| Placement { mesh: i, transform: identity, visibility: (0..m.edges.len()).map(|e| m.shaded_edge_visible(e)).collect() })
+        .map(|(i, m)| {
+            let (visibility, tangent) = drawn_edges(m, Ask::default());
+            let joins = drawn_joins(m, &visibility);
+            Placement { mesh: i, transform: identity, visibility, tangent, joins, reference: false }
+        })
         .collect();
     let triangles = meshes.iter().map(|m| m.triangles.len()).sum();
-    Scene { meshes, placements, triangles, bytes: 0 }
+    Scene { meshes, placements, triangles, bytes: 0, sources: false, reference_hides_model: true }
 }
 
-/// Model-space lines of one view (u, v in model mm about the basis centre): visible and hidden.
-fn lines(meshes: Vec<Arc<Mesh>>, basis: &Basis, radius: f64) -> Result<Vec<(Vec2, Vec2, bool)>, String> {
+/// Model-space lines of one view (u, v in model mm about the basis centre): visible and hidden,
+/// projected orthographically on the view's plane.
+fn lines(meshes: Vec<Arc<Mesh>>, basis: &Basis, _radius: f64) -> Result<Vec<(Vec2, Vec2, bool)>, String> {
     let sc = scene(meshes);
-    let cam = basis.camera(radius);
-    let drawn = projection::drawing(&sc, &[], &cam).map_err(str::to_string)?;
-    // The camera's own axes may differ from the basis by the roll's rounding: re-express.
-    let (cr, cu, _) = cam.basis();
-    let (rr, ru) = (Vec2::new(cr.dot(basis.r), cr.dot(basis.u)), Vec2::new(cu.dot(basis.r), cu.dot(basis.u)));
-    let map = |p: Vec2| Vec2::new(rr.x * p.x + ru.x * p.y, rr.y * p.x + ru.y * p.y);
-    Ok(drawn.lines.into_iter().map(|l| (map(l.a), map(l.b), l.hidden)).collect())
+    let plane = Plane { origin: basis.center, x: basis.r, y: basis.u };
+    let drawn = crate::mesh_lines::drawing(&sc, &[], &View::orthographic(&plane)).map_err(|e| e.to_string())?;
+    Ok(drawn.lines.into_iter().map(|l| (l.a, l.b, l.hidden)).collect())
 }
 
 /// Bodies of more faces than this are cut as their meshes in a section view (a faceted body).
@@ -1858,7 +1930,7 @@ pub(crate) fn draw(s: &crate::Session, d: &Drawing) -> SheetDrawn {
                         let (p0, arrow, basis) = section_basis(&pb, *a, *b, *flip).ok_or("the cutting line has no length")?;
                         // Keep the material the arrows point at; the cut faces are hatched.
                         let plane_x = unit(arrow.cross(pb.b));
-                        let plane = solidcraft_geom::Plane { origin: p0, x: plane_x, y: pb.b };
+                        let plane = solidcore_record::Plane { origin: p0, x: plane_x, y: pb.b };
                         let mut kept = Vec::new();
                         let mut cut = Vec::new();
                         // The pieces kept, as bodies of their own: what the view's points are measured on.
@@ -1878,7 +1950,9 @@ pub(crate) fn draw(s: &crate::Session, d: &Drawing) -> SheetDrawn {
                                 continue;
                             };
                             for (k, piece) in pieces.into_iter().enumerate() {
-                                let pm = piece.display_mesh(radius * 2e-4).map_err(|e| e.to_string())?;
+                                let pm = piece
+                                    .mesh(&solidcraft_kernel::MeshTolerance { chord: radius * 2e-4, angle: Some(solidcraft_kernel::DISPLAY_ANGLE) })
+                                    .map_err(|e| e.to_string())?;
                                 let n = pm.positions.len().max(1) as f64;
                                 let c = pm.positions.iter().fold(Vec3::ZERO, |acc, p| acc + *p) * (1.0 / n);
                                 if (c - p0).dot(arrow) > 0.0 {
@@ -2200,13 +2274,52 @@ mod tests {
         }
     }
 
+    /// A straight line held in pieces is one edge to pick: pieces meeting or overlapping on one
+    /// line join, in any order; a parallel line beside it, a piece hidden and a line at an angle stay.
     #[test]
-    fn a_camera_projects_like_its_basis() {
+    fn collinear_pieces_are_picked_as_one_line() {
+        let line = |a: (f64, f64), b: (f64, f64), hidden: bool| PickEdge {
+            kind: "line",
+            a: Vec2::new(a.0, a.1),
+            b: Some(Vec2::new(b.0, b.1)),
+            r: None,
+            full: false,
+            hidden,
+            model: None,
+            curve: false,
+        };
+        let edges = vec![
+            line((20.0, 0.0), (35.0, 0.0), false),
+            line((0.0, 0.0), (10.0, 0.0), false),
+            line((10.0, 0.0), (20.0, 0.0), false),
+            line((50.0, 0.0), (40.0, 0.0), false),
+            line((0.0, 5.0), (40.0, 5.0), false),
+            line((60.0, 0.0), (70.0, 0.0), true),
+            line((0.0, 0.0), (0.0, 5.0), false),
+        ];
+        let merged = merge_collinear(edges, 1e-6);
+        let spans: Vec<(f64, f64, f64, f64)> = merged
+            .iter()
+            .map(|e| {
+                let b = e.b.unwrap_or(e.a);
+                (e.a.x.min(b.x), e.a.y, e.a.x.max(b.x), b.y)
+            })
+            .collect();
+        assert!(spans.contains(&(0.0, 0.0, 35.0, 0.0)), "{spans:?}");
+        assert!(spans.contains(&(40.0, 0.0, 50.0, 0.0)), "a gap keeps two lines: {spans:?}");
+        assert!(spans.contains(&(0.0, 5.0, 40.0, 5.0)) && spans.contains(&(60.0, 0.0, 70.0, 0.0)) && spans.contains(&(0.0, 0.0, 0.0, 5.0)));
+        assert_eq!(merged.len(), 5, "{spans:?}");
+    }
+
+    #[test]
+    fn a_basis_is_right_handed_so_its_back_faces_the_viewer() {
+        // The view's plane (right, up) has the basis' back as its normal: the hidden-line view
+        // takes depth along it toward the viewer.
         for o in ["front", "back", "left", "right", "top", "bottom", "iso"] {
             let (r, u) = orientation(o).unwrap();
             let b = with_back(r, u, Vec3::new(1.0, 2.0, 3.0));
-            let (cr, cu, cb) = b.camera(10.0).basis();
-            assert!(close(cr, b.r) && close(cu, b.u) && close(cb, b.b), "{o}: {cr:?} {cu:?} {cb:?} vs {b:?}");
+            let plane = Plane { origin: b.center, x: b.r, y: b.u };
+            assert!(close(plane.normal(), b.b), "{o}: {:?} vs {b:?}", plane.normal());
         }
     }
 

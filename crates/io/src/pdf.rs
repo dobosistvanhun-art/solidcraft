@@ -4,7 +4,7 @@
 //! (WinAnsi, with ő ű Ő Ű added through the font's Differences), in millimetres from the page's
 //! lower left corner. Nothing is embedded, so the files are small and print at any size.
 
-use solidcraft_geom::Vec2;
+use solidcore_record::Vec2;
 
 /// Where a text sits against its point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

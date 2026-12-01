@@ -45,7 +45,7 @@ fn a_canvas_clicked_in_the_viewport_is_picked_and_deleted() {
     assert_eq!(h.app.tree.picked_canvases, vec![id]);
     crate::delete::delete_selection(&mut h.app);
     assert!(h.app.session.doc.canvases.is_empty());
-    assert!(h.app.session.world_state().sketches.iter().any(|s| s.name == "Trace"));
+    assert!(h.app.session.world_state().unwrap().sketches.iter().any(|s| s.name == "Trace"));
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn the_ribbon_deletes_the_only_canvas_and_the_panel_has_a_delete_button() {
     h.app.start("canvas.delete");
     h.frames(2);
     assert!(h.app.session.doc.canvases.is_empty());
-    assert!(h.app.session.world_state().sketches.iter().any(|s| s.name == "Trace"));
+    assert!(h.app.session.world_state().unwrap().sketches.iter().any(|s| s.name == "Trace"));
     // The Edit Canvas panel's own Delete.
     h.app.run("canvas.insert", json!({"data": png(400, 200), "plane": "XY", "width": 80})).unwrap();
     h.app.start("canvas.edit");

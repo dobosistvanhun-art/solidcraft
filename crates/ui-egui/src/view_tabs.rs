@@ -100,7 +100,7 @@ pub(crate) fn show_drawing(app: &mut SolveApp, id: u64) {
         if app.dialog.is_some() {
             return;
         }
-        app.start("drawing.edit");
+        app.start("draw.edit");
     }
     if let Some(Kind::Drawing(k)) = app.dialog.as_mut().map(|d| &mut d.kind) {
         crate::dialogs_drawing::turn_to(k, id);
@@ -180,14 +180,14 @@ pub(crate) fn leave_part(app: &mut SolveApp) {
 /// The strip in the free area at the bottom of the viewport (`free`, screen points).
 pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui, free: Rect) {
     let Some(current) = state(app) else { return };
-    let t = crate::theme::Tokens::get();
+    let t = solidcraft_theme::Tokens::get();
     let drawings: Vec<(u64, String)> = app.session.doc.drawings.iter().map(|d| (d.id, d.name.clone())).collect();
     let part = part(app).and_then(|id| app.session.doc.components.iter().find(|c| c.id == id).map(|c| (id, c.name.clone())));
     let mut go: Option<Shown> = None;
     let mut new = false;
     let container = Container::new(ui.ctx(), Surface::ViewportStatus);
     let result = container
-        .area(egui::Id::new("view_tabs"))
+        .area(egui::Id::unique("view_tabs"))
         .order(egui::Order::Middle)
         .movable(false)
         .pivot(egui::Align2::LEFT_BOTTOM)
@@ -200,21 +200,21 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui, free: Rect) {
                     let mut tab = |ui: &mut egui::Ui, label: &str, tip: &str, me: Shown| {
                         let on = current == me;
                         if ui_kit::button(ui, label, if on { Button::SmallSelected } else { Button::Small })
-                            .on_hover_text(crate::i18n::tr_label(tip))
+                            .on_hover_text(solidcraft_ui_text::tr_label(tip))
                             .clicked()
                             && !on
                         {
                             go = Some(me);
                         }
                     };
-                    tab(ui, crate::i18n::tr_label("Model"), "Show the model", Shown::Model);
+                    tab(ui, solidcraft_ui_text::tr_label("Model"), "Show the model", Shown::Model);
                     if let Some((id, name)) = &part {
                         tab(ui, name, "Show this part on its own: its changes are the assembly's", Shown::Part(*id));
                     }
                     for (id, name) in &drawings {
                         tab(ui, name, "Show this drawing: it follows every change of the model", Shown::Drawing(*id));
                     }
-                    if ui_kit::button(ui, "+", Button::Small).on_hover_text(crate::i18n::tr_label("New drawing…")).clicked() {
+                    if ui_kit::button(ui, "+", Button::Small).on_hover_text(solidcraft_ui_text::tr_label("New drawing…")).clicked() {
                         new = true;
                     }
                 });
@@ -224,7 +224,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui, free: Rect) {
     if new {
         close_drawing(app);
         if app.dialog.is_none() {
-            app.start("drawing.create");
+            app.start("draw.create");
         }
         return;
     }
@@ -253,8 +253,8 @@ mod tests {
         h.app.run("solid.box", json!({"length": 100, "width": 50, "height": 20})).unwrap();
         // No drawing yet: no strip.
         assert!(super::state(&h.app).is_none());
-        let a = h.app.run("drawing.create", json!({"views": "none"})).unwrap()["drawing"].as_u64().unwrap();
-        let b = h.app.run("drawing.create", json!({"views": "none"})).unwrap()["drawing"].as_u64().unwrap();
+        let a = h.app.run("draw.create", json!({"views": "none"})).unwrap()["drawing"].as_u64().unwrap();
+        let b = h.app.run("draw.create", json!({"views": "none"})).unwrap()["drawing"].as_u64().unwrap();
         h.frames(2);
         assert_eq!(super::state(&h.app), Some(Shown::Model), "the model is shown");
         super::show_drawing(&mut h.app, a);
@@ -269,13 +269,13 @@ mod tests {
         assert_eq!(h.app.session.doc.drawings.len(), 2, "closing a drawing's tab keeps the drawing");
         // A change of the model while its drawing is shown: the drawing draws the new model.
         super::show_drawing(&mut h.app, a);
-        h.app.run("drawing.view.base", json!({"drawing": a, "orientation": "front", "at": [120, 200]})).unwrap();
-        let before = h.app.session.execute("drawing.render", &json!({"drawing": a})).unwrap().to_string();
+        h.app.run("draw.view.base", json!({"drawing": a, "orientation": "front", "at": [120, 200]})).unwrap();
+        let before = h.app.session.execute("draw.render", &json!({"drawing": a})).unwrap().to_string();
         super::show_model(&mut h.app);
         // a henger kilóg a hasáb tetején: elölnézetben is látszik
         h.app.run("solid.cylinder", json!({"diameter": 20, "height": 30, "base": [50, 25, 15]})).unwrap();
         super::show_drawing(&mut h.app, a);
-        let after = h.app.session.execute("drawing.render", &json!({"drawing": a})).unwrap().to_string();
+        let after = h.app.session.execute("draw.render", &json!({"drawing": a})).unwrap().to_string();
         assert_ne!(before, after, "the drawing follows the model");
     }
 
@@ -289,7 +289,7 @@ mod tests {
         h.app.run("solid.box", json!({"length": 30, "width": 30, "height": 3, "base": [0, 0, 20]})).unwrap();
         h.app.run("component.activate", json!({"component": 0})).unwrap();
         let hidden_before = h.app.session.visibility.clone();
-        let bodies_before = h.app.session.world_state().bodies.len();
+        let bodies_before = h.app.session.world_state().unwrap().bodies.len();
 
         super::open_part(&mut h.app, first, None);
         h.frames(1);
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(h.app.session.active_component, 0, "the assembly is active again");
         assert_eq!(h.app.session.visibility.hidden_occurrences, hidden_before.hidden_occurrences, "what was shown is shown again");
         assert_eq!(h.app.session.visibility.hidden_bodies, hidden_before.hidden_bodies);
-        assert!(h.app.session.world_state().bodies.len() > bodies_before, "the change is in the assembly");
+        assert!(h.app.session.world_state().unwrap().bodies.len() > bodies_before, "the change is in the assembly");
         let _ = second;
     }
 
@@ -313,7 +313,7 @@ mod tests {
     fn another_dialog_hides_the_tabs() {
         let mut h = crate::scenario::Harness::new();
         h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10})).unwrap();
-        h.app.run("drawing.create", json!({"views": "none"})).unwrap();
+        h.app.run("draw.create", json!({"views": "none"})).unwrap();
         assert!(super::state(&h.app).is_some());
         h.app.start("solid.box");
         if h.app.dialog.is_some() {
@@ -328,8 +328,8 @@ mod tests {
         h.app.run("solid.box", json!({"length": 100, "width": 50, "height": 20})).unwrap();
         h.settle();
         assert!(h.step(&json!({"click": {"handle": "row:Drawings"}})).is_err(), "no drawings: no folder");
-        h.app.run("drawing.create", json!({"name": "Front sheet", "views": "none"})).unwrap();
-        let b = h.app.run("drawing.create", json!({"name": "Detail sheet", "views": "none"})).unwrap()["drawing"].as_u64().unwrap();
+        h.app.run("draw.create", json!({"name": "Front sheet", "views": "none"})).unwrap();
+        let b = h.app.run("draw.create", json!({"name": "Detail sheet", "views": "none"})).unwrap()["drawing"].as_u64().unwrap();
         h.settle();
         h.step(&json!({"click": {"handle": "row:Detail sheet"}})).unwrap();
         h.frames(2);

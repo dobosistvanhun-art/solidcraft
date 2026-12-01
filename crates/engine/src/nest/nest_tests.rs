@@ -1,7 +1,7 @@
 //! The occupancy grid and part masks: bits found where they are, and two masks that don't meet
 //! keep their outlines the spacing apart.
 
-use solidcraft_geom::Vec2;
+use solidcore_record::Vec2;
 
 use super::raster::{self, Grid};
 

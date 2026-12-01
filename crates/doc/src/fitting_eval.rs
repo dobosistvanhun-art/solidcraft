@@ -2,9 +2,10 @@
 //! fitting's own frame — the axis along Z, the branch toward +X — then placed), and their flat
 //! patterns ([`crate::fitting`]).
 
+use solidcraft_geom::prelude::*;
 use std::collections::BTreeMap;
 
-use solidcraft_geom::{Loop2, Plane, Region2, Vec2, Vec3};
+use solidcore_record::{Loop2, Plane, Region2, Vec2, Vec3};
 use solidcraft_kernel as kernel;
 use solidcraft_kernel::{Body, BoolOp};
 
@@ -324,7 +325,7 @@ impl Sized {
 }
 
 /// The solid of revolution of the closed profile `segs` (in the XZ plane: x the radius) about Z.
-fn revolved(segs: Vec<solidcraft_geom::Seg2>, what: &str) -> Result<Body> {
+fn revolved(segs: Vec<solidcore_record::Seg2>, what: &str) -> Result<Body> {
     let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Z };
     let region = Region2 { outer: Loop2 { segs }, holes: Vec::new() };
     let mut b = kernel::revolve(&plane, &[region], Vec2::new(0.0, 0.0), Vec2::new(0.0, 1.0), std::f64::consts::TAU)?;
@@ -369,7 +370,7 @@ fn collar_plate(l: &Loose) -> Flange {
 /// with its raised face, the hub narrowing to the neck, the neck's straight end, bored to the
 /// pipe's inside; its bolt holes through the plate.
 fn weld_neck_solid(w: &WeldNeck) -> Result<Body> {
-    use solidcraft_geom::Seg2;
+    use solidcore_record::Seg2;
     let rb = w.neck / 2.0 - w.wall;
     let p = |x: f64, z: f64| Vec2::new(x, z);
     let pts = [
@@ -505,7 +506,7 @@ fn modeled(spec: &crate::thread_spec::ThreadSpec) -> bool {
 /// A pipe with its top turned out into a collar: the wall up to the bend, round the bend (a
 /// quarter torus, exact) and the collar flat across the top.
 fn collar_solid(c: &Collar, t: f64) -> Result<Body> {
-    use solidcraft_geom::Seg2;
+    use solidcore_record::Seg2;
     use std::f64::consts::FRAC_PI_2;
     let (ri, ro) = (c.radius - t / 2.0, c.radius + t / 2.0);
     // the bend's centre: out from the pipe's outside by its inside radius, at the pipe's top

@@ -5,10 +5,11 @@
 //! contour of its own colour lies on a layer of that colour (OUTER_ORANGE), and every entity
 //! carries the exact colour, so LightBurn puts it on the layer of that colour. AutoCAD 2004.
 
+use solidcraft_geom::prelude::*;
 use std::collections::HashSet;
 
 use serde_json::Value;
-use solidcraft_geom::Loop2;
+use solidcore_record::Loop2;
 use solidcraft_io::{DxfEntity, DxfLayer, DxfShape, loop_shapes, write_dxf_drawing};
 use solidcraft_sketch::{CurveKind, Sketch, cut_colour};
 

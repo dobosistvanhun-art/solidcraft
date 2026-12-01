@@ -19,7 +19,7 @@ use crate::ui_kit::{Container, Surface};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use solidcraft_engine::doc::ModelState;
+use solidcraft_engine::doc::{ModelBody, ModelState};
 
 use crate::SolveApp;
 
@@ -65,28 +65,19 @@ impl Meshing {
             if seen.insert(b.definition_name().to_string()) { first.push(i) } else { rest.push(i) }
         }
         first.extend(rest);
-        let job = (world.clone(), ready.clone(), done.clone(), stop.clone());
+        let repeated = repeated_parts(&world);
+        let job = (world.clone(), ready.clone(), done.clone(), stop.clone(), repeated);
         let spawned = threads()
             && std::thread::Builder::new()
                 .name("open-meshing".into())
                 .spawn(move || {
-                    let (world, ready, done, stop) = job;
+                    let (world, ready, done, stop, repeated) = job;
                     solidcraft_engine::kernel::for_each_on_threads(&first, 16, |&i| {
                         if stop.load(Ordering::Relaxed) {
                             return;
                         }
                         if let Some(b) = world.bodies.get(i) {
-                            // What the viewport draws and picks: a placed part's shared mesh, not a
-                            // moved copy of it (its placements are drawn as instances of it).
-                            let (mesh, _) = b.mesh_in_place();
-                            // A large mesh's shared vertices too, so its first frame does not weld them.
-                            if shared {
-                                crate::viewport::warm_shared_tris(&mesh);
-                            }
-                            if plans {
-                                let _ = b.display_plan();
-                                let _ = b.plan_mesh_in_place_at(solidcraft_engine::doc::display_quality::current());
-                            }
+                            warm(b, plans, shared, &repeated, solidcraft_engine::doc::display_quality::current());
                         }
                         if let Ok(mut r) = ready.lock() {
                             r.push(i);
@@ -134,7 +125,7 @@ impl Drop for Meshing {
 pub(crate) fn start(app: &mut SolveApp, remember: Option<String>) {
     app.open_meshing_next = false;
     let plans = app.viewport.gpu.is_some_and(|g| g.tess);
-    let mut meshing = Meshing::start(app.session.world_state(), plans, app.viewport.gpu.is_some());
+    let mut meshing = Meshing::start(crate::open_meshing::session_world(&app.session), plans, app.viewport.gpu.is_some());
     meshing.remember = remember;
     app.open_meshing = Some(meshing);
     app.fit_view();
@@ -161,17 +152,22 @@ pub(crate) fn progress(app: &SolveApp) -> Option<(usize, usize)> {
 /// A small "Loading parts n/N" note at the foot of the viewport while bodies are being meshed:
 /// a part not drawn yet can't be picked yet either, and this says why.
 pub(crate) fn show(app: &SolveApp, ctx: &egui::Context) {
+    // The operations panel shows it instead.
+    if app.preferences.operations_panel {
+        return;
+    }
     let (Some((done, total)), Some(view)) = (progress(app), app.viewport.rect) else { return };
-    let t = crate::theme::Tokens::get();
+    let t = solidcraft_theme::Tokens::get();
     let at = egui::pos2(view.left() + 12.0, view.bottom() - 12.0);
     Container::new(ctx, Surface::Toast)
-        .area(egui::Id::new("open_meshing"))
+        .area(egui::Id::unique("open_meshing"))
         .order(egui::Order::Foreground)
         .pivot(egui::Align2::LEFT_BOTTOM)
         .fixed_pos(at)
         .interactable(false)
         .show(ctx, |ui| {
-            Container::popup_frame(ui.style()).fill(t.panel).show(ui, |ui| {
+            let frame = Container::popup_frame(ui.style()).fill(t.panel);
+            Container::show_backing(ui, frame, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(egui::RichText::new(format!("Loading parts {done}/{total}")).color(t.text));
@@ -194,7 +190,7 @@ pub(crate) fn framing(app: &SolveApp) -> bool {
 /// picture.
 pub(crate) fn tick(app: &mut SolveApp, ctx: &egui::Context) {
     let Some(m) = app.open_meshing.as_ref() else { return };
-    let world = app.session.world_state();
+    let world = crate::open_meshing::session_world(&app.session);
     if !Arc::ptr_eq(&world, &m.world) {
         if m.complete {
             // The design changed after its open: the viewport draws it as ever.
@@ -214,9 +210,10 @@ pub(crate) fn tick(app: &mut SolveApp, ctx: &egui::Context) {
         if let Some(m) = app.open_meshing.as_mut() {
             m.complete = true;
         }
+        crate::operations::ended(app, "meshing", crate::operations::Outcome::Done);
         if profiling() {
             let ms = began.map_or(0.0, |t| (ctx.input(|i| i.time) - t) * 1000.0);
-            eprintln!("SolidCraft open meshing: all {} bodies shown after {ms:.0} ms", world.bodies.len());
+            solidcraft_engine::note!("SolidCraft open meshing: all {} bodies shown after {ms:.0} ms", world.bodies.len());
         }
         // Framed from outlines and not moved since: frame the meshes.
         if framed == Some(app.cam) {
@@ -232,13 +229,26 @@ pub(crate) fn tick(app: &mut SolveApp, ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
+/// The session's placed model, as every panel, pick and hover reads it. A model that cannot be
+/// placed shows no placed bodies, and the viewport says why ([`placement_error`]); the session
+/// keeps the failure, so it is not placed again on every read.
+pub(crate) fn session_world(s: &solidcraft_engine::Session) -> Arc<ModelState> {
+    s.world_state().unwrap_or_default()
+}
+
+/// Why the session's model cannot be placed, if it cannot.
+pub(crate) fn placement_error(s: &solidcraft_engine::Session) -> Option<String> {
+    s.world_state().err().map(|e| e.to_string())
+}
+
 /// The world the viewport draws: while an opened design is being meshed, the bodies meshed so
 /// far (the picture grows a few times a second), then all of them, in the order they came, until
-/// the design changes; otherwise the session's.
+/// the design changes; otherwise the session's ([`session_world`]).
 pub(crate) fn shown_world(app: &SolveApp) -> Arc<ModelState> {
-    let Some(m) = app.open_meshing.as_ref() else { return app.session.world_state() };
-    if !Arc::ptr_eq(&app.session.world_state(), &m.world) {
-        return app.session.world_state();
+    let world = session_world(&app.session);
+    let Some(m) = app.open_meshing.as_ref() else { return world };
+    if !Arc::ptr_eq(&world, &m.world) {
+        return world;
     }
     m.shown.as_ref().map(|(_, st)| st.clone()).unwrap_or_else(|| Arc::new(ModelState::default()))
 }
@@ -265,11 +275,52 @@ pub(crate) fn refresh(app: &mut SolveApp, now: f64) {
     if !m.first_shown && !st.bodies.is_empty() {
         m.first_shown = true;
         if profiling() {
-            eprintln!("SolidCraft open meshing: first {} bodies shown after {:.0} ms", st.bodies.len(), (now - began) * 1000.0);
+            solidcraft_engine::note!("SolidCraft open meshing: first {} bodies shown after {:.0} ms", st.bodies.len(), (now - began) * 1000.0);
         }
     }
     m.shown = Some((done, Arc::new(st)));
     m.shown_at = now;
+}
+
+/// The parts placed more than once in `world` (by [`ModelBody::placed_definition`]).
+pub(crate) fn repeated_parts(world: &ModelState) -> std::collections::HashSet<usize> {
+    let mut placements: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for id in world.bodies.iter().filter_map(ModelBody::placed_definition) {
+        *placements.entry(id).or_default() += 1;
+    }
+    placements.into_iter().filter(|(_, n)| *n > 1).map(|(id, _)| id).collect()
+}
+
+/// Make what the viewport draws `b` from, so its first frames do not make it on the window's
+/// thread: the reference mesh (a placed part's shared one), with its shared vertices for a GPU
+/// viewport (`shared`), and the display plan's mesh, which a finer display quality draws (a placed
+/// copy's is its definition's, made once for every copy). A body drawn from display plans
+/// (`plans`) has its GPU plan made too, unless it is a placement of a part placed more than once
+/// (`repeated`): those are drawn as instances of the part's triangles, never from plans of their
+/// own, and each such plan is a moved copy of the part's (a large assembly placed a hundred times
+/// took tens of gigabytes while it opened). `q` is the display quality the viewport draws at.
+pub(crate) fn warm(
+    b: &ModelBody,
+    plans: bool,
+    shared: bool,
+    repeated: &std::collections::HashSet<usize>,
+    q: solidcraft_engine::doc::display_quality::DisplayQuality,
+) {
+    use solidcraft_engine::doc::display_quality::DisplayQuality;
+    let (mesh, _) = b.mesh_in_place();
+    if shared {
+        crate::viewport::warm_shared_tris(&mesh);
+    }
+    // Its box, which framing the view reads for every body once they are all shown: worked out
+    // there, on the window thread, it moved every point of every placement (a second for a
+    // hundred copies of a large assembly).
+    let _ = b.mesh_bounds();
+    if plans && b.placed_definition().is_none_or(|id| !repeated.contains(&id)) {
+        let _ = b.gpu_plan_at(q);
+    }
+    if plans || q != DisplayQuality::Normal {
+        let _ = b.plan_mesh_in_place_at(q);
+    }
 }
 
 /// Whether the meshes may be made on a thread of their own. The web build cannot start one; a
@@ -285,6 +336,16 @@ fn threads() -> bool {
 #[cfg(test)]
 thread_local! {
     static NO_THREADS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Show only the bodies `shown` of the world being opened (by their index in it), as the picture
+/// made while the others are still being meshed.
+#[cfg(test)]
+pub(crate) fn show_only(app: &mut SolveApp, shown: &[usize]) {
+    let Some(m) = app.open_meshing.as_mut() else { return };
+    let mut st = (*m.world).clone();
+    st.bodies = shown.iter().filter_map(|&i| m.world.bodies.get(i).cloned()).collect();
+    m.shown = Some((shown.len(), Arc::new(st)));
 }
 
 /// Run `f` as the web build runs: meshing cannot start a thread.

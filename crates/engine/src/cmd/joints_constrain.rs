@@ -71,12 +71,9 @@ fn side(s: &Session, v: Option<&Value>, which: &str) -> Result<Side> {
         Pick::Point
     } else {
         match key {
-            "circle" => Pick::Round {
-                radius: match surface() {
-                    Some(PickedSurface::Cylinder { radius, .. }) => Some(radius),
-                    _ => None,
-                },
-            },
+            // A round edge is an axis only: a tangent takes the cylinder's face (its radius), and a
+            // pick on a rim may land on the face beside it as well.
+            "circle" => Pick::Round { radius: None },
             "edge" => Pick::Line,
             _ => match surface() {
                 Some(PickedSurface::Plane { .. }) => Pick::Face,
@@ -208,6 +205,9 @@ pub(super) fn constrain(s: &mut Session, p: &Value) -> Result<Value> {
         angle,
         suppressed: false,
         exprs: JointExprs { offset: if plan.extra == 0.0 { typed(p.get("offset")) } else { None }, angle: typed(p.get("angle")), values: Vec::new() },
+        offset_xy: [0.0; 2],
+        captured: None,
+        constraint: None,
     };
     if !j.kind.is_relation() {
         j.angle = joints::least_turn_angle(&s.doc, &s.model.state(), &j);

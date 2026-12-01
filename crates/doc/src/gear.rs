@@ -10,9 +10,10 @@
 //!   diameter), each taken halfway between the standard's minimum and maximum.
 //! - Cylindrical worms (ZA, straight-sided axial profile) and their wheels.
 
+use solidcraft_geom::prelude::*;
 use std::f64::consts::{PI, TAU};
 
-use solidcraft_geom::{Loop2, Region2, Seg2, Vec2};
+use solidcore_record::{Loop2, Region2, Seg2, Vec2};
 
 use crate::{DocError, Result};
 
@@ -200,7 +201,22 @@ fn hermite(f: impl Fn(f64) -> Vec2, df: impl Fn(f64) -> Vec2, t0: f64, t1: f64, 
             let (a, b) = (t0 + (t1 - t0) * i as f64 / n as f64, t0 + (t1 - t0) * (i + 1) as f64 / n as f64);
             let h = b - a;
             let (p0, p3) = (f(a), f(b));
-            Seg2::Cubic { p0, p1: p0 + df(a) * (h / 3.0), p2: p3 - df(b) * (h / 3.0), p3 }
+            // The involute leaves the base circle with no speed (a cusp): a control point on its
+            // end would make a degenerate wall the kernel refuses. There the tangent's direction
+            // (radial, taken over a thousandth of the piece) with a third of the chord stands in.
+            let chord = p0.dist(p3);
+            let speed = |t: f64, d: Vec2, toward: f64| {
+                if d.len() * h > 1e-6 * chord.max(1e-12) {
+                    return d;
+                }
+                let e = h * 1e-3 * toward;
+                let dir = (f(t + e) - f(t)) * toward;
+                match dir.normalized() {
+                    Some(u) => u * (chord / h),
+                    None => d,
+                }
+            };
+            Seg2::Cubic { p0, p1: p0 + speed(a, df(a), 1.0) * (h / 3.0), p2: p3 - speed(b, df(b), -1.0) * (h / 3.0), p3 }
         })
         .collect()
 }

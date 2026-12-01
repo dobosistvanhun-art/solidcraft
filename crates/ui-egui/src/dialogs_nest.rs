@@ -16,8 +16,8 @@ use solidcraft_engine::doc::{Document, FeatureKind};
 
 use crate::SolveApp;
 use crate::dialogs::{Dialog, Kind};
-use crate::theme::Tokens;
 use crate::ui_kit;
+use solidcraft_theme::Tokens;
 
 /// The qualities, as the command names them, and their labels.
 const QUALITIES: [&str; 3] = ["fast", "normal", "precise"];
@@ -190,9 +190,9 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut NestUi) -> bool {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(&name).strong());
                 if let Some(e) = p["error"].as_str() {
-                    ui.label(egui::RichText::new("⚠").color(crate::theme::Tokens::get().warning)).on_hover_text(e);
+                    ui.label(egui::RichText::new("⚠").color(solidcraft_theme::Tokens::get().warning)).on_hover_text(e);
                 }
-                if ui_kit::button(ui, "✕", ui_kit::Button::Small).on_hover_text(crate::i18n::tr_label("Remove")).clicked() {
+                if ui_kit::button(ui, "✕", ui_kit::Button::Small).on_hover_text(solidcraft_ui_text::tr_label("Remove")).clicked() {
                     edit = Some(json!({"index": i, "remove": true}));
                 }
             });
@@ -232,14 +232,18 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut NestUi) -> bool {
         let all = candidates(app);
         let mut add: Option<Value> = None;
         ui.horizontal(|ui| {
-            ui_kit::dropdown_menu(ui, "nest_add", crate::i18n::tr_label("Add part"), |ui| {
+            ui_kit::dropdown_menu(ui, "nest_add", solidcraft_ui_text::tr_label("Add part"), |ui| {
                 if all.is_empty() {
-                    ui.label(crate::i18n::tr_label("Draw a part's closed contour in a sketch first"));
+                    ui.label(solidcraft_ui_text::tr_label("Draw a part's closed contour in a sketch first"));
                 }
                 for c in &all {
                     let taken = parts.iter().any(|p| same_part(p, &c.key));
                     if !c.closed {
-                        ui_kit::button(ui, format!("{} — {}", c.name, crate::i18n::tr_label("no closed contour")), ui_kit::Button::Enabled(false));
+                        ui_kit::button(
+                            ui,
+                            format!("{} — {}", c.name, solidcraft_ui_text::tr_label("no closed contour")),
+                            ui_kit::Button::Enabled(false),
+                        );
                     } else if !taken && ui_kit::button(ui, c.name.as_str(), ui_kit::Button::Small).clicked() {
                         let mut p = c.key.clone();
                         p["count"] = json!(1);
@@ -247,7 +251,7 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut NestUi) -> bool {
                     }
                 }
             });
-            if ui_kit::button(ui, crate::i18n::tr_label("Import DXF…"), ui_kit::Button::Normal).clicked() {
+            if ui_kit::button(ui, solidcraft_ui_text::tr_label("Import DXF…"), ui_kit::Button::Normal).clicked() {
                 app.pick_open_command("nest.import_dxf", json!({"split": k.split}), &["dxf"]);
             }
         });
@@ -286,8 +290,8 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut NestUi) -> bool {
     ui.horizontal(|ui| {
         let ready = v.as_ref().is_some_and(|v| v["parts"].as_array().is_some_and(|p| !p.is_empty()));
         if busy {
-            ui.label(crate::i18n::tr_label("Working…"));
-        } else if ui_kit::button(ui, crate::i18n::tr_label("Auto Nest"), ui_kit::Button::Normal).clicked() && ready {
+            ui.label(solidcraft_ui_text::tr_label("Working…"));
+        } else if ui_kit::button(ui, solidcraft_ui_text::tr_label("Auto Nest"), ui_kit::Button::Normal).clicked() && ready {
             auto_nest(app, k);
         }
     });
@@ -317,7 +321,7 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut NestUi) -> bool {
                 if ui_kit::checkbox(ui, "Lock", &mut locked).changed() {
                     run(app, k, "nest.edit", json!({"placement": i, "locked": locked}));
                 }
-                if ui_kit::button(ui, crate::i18n::tr_label("Remove"), ui_kit::Button::Small).clicked()
+                if ui_kit::button(ui, solidcraft_ui_text::tr_label("Remove"), ui_kit::Button::Small).clicked()
                     && run(app, k, "nest.edit", json!({"placement": i, "remove": true})).is_some()
                 {
                     k.selected = None;
@@ -340,20 +344,20 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut NestUi) -> bool {
             v["unplaced"].as_array().map_or(0, Vec::len),
         );
         if hits > 0 {
-            ui_kit::text(ui, &format!("{}: {hits}", crate::i18n::tr_label("Too close")), ui_kit::Text::Report("nest_hits", true));
+            ui_kit::text(ui, &format!("{}: {hits}", solidcraft_ui_text::tr_label("Too close")), ui_kit::Text::Report("nest_hits", true));
         }
         if off > 0 {
-            ui_kit::text(ui, &format!("{}: {off}", crate::i18n::tr_label("Past the margin")), ui_kit::Text::Report("nest_off", true));
+            ui_kit::text(ui, &format!("{}: {off}", solidcraft_ui_text::tr_label("Past the margin")), ui_kit::Text::Report("nest_off", true));
         }
         if left > 0 {
-            ui_kit::text(ui, &format!("{}: {left}", crate::i18n::tr_label("Not placed")), ui_kit::Text::Report("nest_left", true));
+            ui_kit::text(ui, &format!("{}: {left}", solidcraft_ui_text::tr_label("Not placed")), ui_kit::Text::Report("nest_left", true));
         }
         let variants = v["variants"].as_array().cloned().unwrap_or_default();
         if variants.len() > 1 {
             for (n, s) in variants.iter().enumerate() {
                 let text = format!(
                     "{} {}: {} × {:.1} %",
-                    crate::i18n::tr_label("Layout"),
+                    solidcraft_ui_text::tr_label("Layout"),
                     n + 1,
                     s["sheets"].as_u64().unwrap_or(0),
                     s["utilisation_percent"].as_f64().unwrap_or(0.0)
@@ -367,10 +371,10 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut NestUi) -> bool {
         if sheets > 0 {
             ui.horizontal(|ui| {
                 let at = k.selected.and_then(|i| v["placements"][i]["sheet"].as_u64()).unwrap_or(0) as usize;
-                if ui_kit::button(ui, format!("{}…", crate::i18n::tr_label("DXF")), ui_kit::Button::Normal).clicked() {
+                if ui_kit::button(ui, format!("{}…", solidcraft_ui_text::tr_label("DXF")), ui_kit::Button::Normal).clicked() {
                     save(app, at, false);
                 }
-                if sheets > 1 && ui_kit::button(ui, crate::i18n::tr_label("All sheets"), ui_kit::Button::Normal).clicked() {
+                if sheets > 1 && ui_kit::button(ui, solidcraft_ui_text::tr_label("All sheets"), ui_kit::Button::Normal).clicked() {
                     save(app, 0, true);
                 }
             });
@@ -412,7 +416,7 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            crate::i18n::tr_label("Add the parts to cut in the panel"),
+            solidcraft_ui_text::tr_label("Add the parts to cut in the panel"),
             FontId::proportional(t.font_body),
             t.text_dim,
         );
@@ -427,7 +431,7 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
     let extent = pitch(w) * (sheets as f64 - 1.0) + w;
     let panel_left = painter
         .ctx()
-        .memory(|m| m.area_rect(egui::Id::new(("sc_dialog", "NESTING"))))
+        .memory(|m| m.area_rect(egui::Id::unique(("sc_dialog", "NESTING"))))
         .map(|panel| panel.left())
         .unwrap_or(rect.right() - crate::frame::DIALOG_MAX_W);
     let area = Rect::from_min_max(rect.min + vec2(20.0, 20.0), pos2(panel_left.min(rect.right()) - 20.0, rect.bottom() - 20.0));
@@ -574,7 +578,7 @@ pub fn overlay(app: &mut SolveApp, painter: &egui::Painter, rect: Rect, d: &mut 
         painter.text(
             rect.left_top() + vec2(24.0, 24.0),
             Align2::LEFT_TOP,
-            crate::i18n::tr_label("Working…"),
+            solidcraft_ui_text::tr_label("Working…"),
             FontId::proportional(t.font_body),
             t.text,
         );

@@ -11,7 +11,7 @@ fn type_value(h: &mut Harness, text: &str) {
 }
 
 fn areas(h: &Harness) -> Vec<f64> {
-    let state = h.app.session.world_state();
+    let state = h.app.session.world_state().unwrap();
     let solved = state.sketch(h.app.session.active_sketch.unwrap()).unwrap();
     solved.profiles.iter().map(|p| p.area).collect()
 }

@@ -10,7 +10,7 @@
 //! `view.at + s·(u, v)` on the sheet.
 
 use serde::{Deserialize, Serialize};
-use solidcraft_geom::Vec3;
+use solidcore_record::Vec3;
 
 /// The largest number of drawings, views, dimensions or notes a design may hold (a damaged or
 /// hostile file is refused rather than drawn).

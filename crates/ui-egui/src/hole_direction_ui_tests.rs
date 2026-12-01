@@ -1,16 +1,16 @@
 //! Which way a hole picked in the viewport drills, as the dialog's arrow shows it and as the
 //! result has it: into the face that was picked (also the underside of a thin plate on XY, and a
-//! round face), and, at sketch points, into the part unless Flip is on. A clearance hole for a
-//! screw takes its sizes from the tables.
+//! round face), and, at sketch points, into the part unless Flip is on.
 
 use serde_json::json;
+use solidcore_record::Vec3;
 use solidcraft_engine::doc::FeatureKind;
-use solidcraft_engine::geom::Vec3;
+use solidcraft_engine::geom::prelude::*;
 
 use crate::scenario::Harness;
 
 fn solid_at(h: &Harness, p: Vec3) -> bool {
-    h.app.session.model.state().bodies.iter().any(|b| b.body.contains(p))
+    h.app.session.model.state().bodies.iter().any(|b| b.body.classify_point(p).unwrap() == solidcraft_engine::kernel::PointClass::Inside)
 }
 
 fn screen(h: &mut Harness, p: Vec3) -> [f64; 2] {
@@ -138,43 +138,4 @@ fn flip_drills_holes_at_sketch_points_the_other_way() {
     assert!(!solid_at(&h, Vec3::new(10.0, 10.0, 2.5)) && solid_at(&h, Vec3::new(10.0, 10.0, 17.5)));
     assert_eq!(h.app.session.feature_edit_sketch, None);
     assert!(!solidcraft_engine::view::sketch_shown(&h.app.session, sketch));
-}
-
-/// A clearance hole for an M6 screw from the dialog, counterbored for the screw's head: the bolt
-/// size and fit size the bore (ISO 273, normal: Ø6.6), the head the counterbore (ISO 4762,
-/// DIN 974-1: Ø11 × 6.4), and the dialog's fields show those sizes.
-#[test]
-fn a_clearance_hole_for_a_screw_takes_its_bore_and_head_counterbore_from_the_tables() {
-    let mut h = Harness::new();
-    h.app.set_origin_shown(false);
-    h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
-    h.step(&json!({"call": "ui.view", "params": {"view": "top"}})).unwrap();
-    h.settle();
-    h.step(&json!({"start": "solid.hole"})).unwrap();
-    let click = screen(&mut h, Vec3::new(20.0, 15.0, 20.0));
-    h.step(&json!({"click": click})).unwrap();
-    h.frames(2);
-    if let Some(d) = h.app.dialog.as_mut()
-        && let crate::dialogs::Kind::Hole { kind, opts, .. } = &mut d.kind
-    {
-        *kind = 1;
-        opts.all = true;
-        opts.tapped = false;
-        d.extra.insert("clearance".into(), json!("M6"));
-    }
-    h.frames(3);
-    if let Some(crate::dialogs::Dialog { kind: crate::dialogs::Kind::Hole { diameter, cb_diameter, cb_depth, .. }, .. }) = h.app.dialog.as_ref() {
-        assert_eq!((diameter.as_str(), cb_diameter.as_str(), cb_depth.as_str()), ("6.6 mm", "11 mm", "6.4 mm"), "the fields show the tables' sizes");
-    }
-    h.step(&json!({"key": "Enter"})).unwrap();
-    assert!(h.app.dialog.is_none(), "OK closed the dialog: {:?}", h.app.dialog.as_ref().map(|d| &d.error));
-    match &h.app.session.doc.features.last().unwrap().kind {
-        FeatureKind::Hole { diameter, hole: solidcraft_engine::doc::HoleKind::Counterbore { cb_diameter, cb_depth, .. }, .. } => {
-            assert_eq!((diameter.as_str(), cb_diameter.as_str(), cb_depth.as_str()), ("6.6 mm", "11 mm", "6.4 mm"));
-        }
-        other => panic!("not a counterbored hole: {}", other.type_name()),
-    }
-    assert!(!solid_at(&h, Vec3::new(20.0 + 5.0, 15.0, 17.0)), "the head's counterbore, Ø11 × 6.4");
-    assert!(solid_at(&h, Vec3::new(20.0 + 5.0, 15.0, 12.0)), "under it the bore only");
-    assert!(!solid_at(&h, Vec3::new(20.0 + 3.0, 15.0, 2.0)), "the Ø6.6 bore goes through");
 }

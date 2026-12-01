@@ -5,11 +5,12 @@
 //! piece.
 
 use serde_json::{Value, json};
+use solidcore_record::{Vec2, Vec3};
 use solidcraft_doc::expr::{Expr, Kind};
 use solidcraft_doc::fitting::{Measured, Pattern};
 use solidcraft_doc::pipe_standards::{self as ps, Standard};
 use solidcraft_doc::{Dir, FeatureKind, FittingType};
-use solidcraft_geom::{Vec2, Vec3};
+use solidcraft_geom::prelude::*;
 
 use super::CommandSpec;
 use super::features::{add_feature, axis_dir_param, check_expr, point_param};

@@ -80,11 +80,15 @@ cd "$SRC"
 CPU="${SOLIDCRAFT_CPU:-native}"
 echo "  CPU: $CPU ($(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2- | sed 's/^ *//'))"
 JOBS="$(nproc 2>/dev/null || echo 4)"
-# Thin LTO of the app needs about 1.5 GB per job; keep the build within the memory there is.
-MEM_GB="$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 8)"
-[ "$MEM_GB" -lt 4 ] && MEM_GB=4
-MAXJ=$(( MEM_GB * 2 / 3 ))
+# Memory: the SolidCore kernel alone takes about 6 GB in rustc (measured), and the other crates
+# about 1.5 GB per job beside it. With 8 jobs on 15 GB and no swap the kernel's OOM killer stopped
+# rustc (ZBook, 2026-12-02), so keep 6 GB for SolidCore and share the rest out.
+MEM_GB="$(awk '/^MemAvailable:/ {m=$2} /^SwapFree:/ {w=$2} END {print int((m+w)/1048576)}' /proc/meminfo 2>/dev/null || echo 8)"
+MAXJ=$(( (MEM_GB - 6) * 2 / 3 ))
+[ "$MAXJ" -lt 1 ] && MAXJ=1
 [ "$JOBS" -gt "$MAXJ" ] && JOBS="$MAXJ"
+[ "$MEM_GB" -lt 7 ] && echo "  figyelem: csak ~${MEM_GB} GB szabad memória; a SolidCore fordításához ~6 GB kell"
+echo "  párhuzamos feladatok: $JOBS (szabad memória ~${MEM_GB} GB)"
 RUSTFLAGS="-C target-cpu=$CPU ${RUSTFLAGS:-}" nice cargo build --profile fuzio -j "$JOBS" -p solidcraft --features mimalloc
 
 echo "==> Csomag"

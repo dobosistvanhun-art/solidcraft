@@ -209,6 +209,13 @@ debug = "line-tables-only"
 inherits = "release"
 codegen-units = 4
 
+# The SolidCore kernel is one crate of about a million lines: with 4 codegen units and line tables
+# its rustc peaks at about 6 GB. 16 units and no debug info (the script strips the binary anyway)
+# save a fifth of the time and half a gigabyte.
+[profile.fuzio.package.solidcore]
+codegen-units = 16
+debug = false
+
 
 # Vendored crates with SolidCraft fixes (see vendor/README.md and ATTRIBUTION.md).
 [patch.crates-io]

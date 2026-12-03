@@ -80,11 +80,12 @@ cd "$SRC"
 CPU="${SOLIDCRAFT_CPU:-native}"
 echo "  CPU: $CPU ($(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2- | sed 's/^ *//'))"
 JOBS="$(nproc 2>/dev/null || echo 4)"
-# Memory: the SolidCore kernel alone takes about 6 GB in rustc (measured), and the other crates
-# about 1.5 GB per job beside it. With 8 jobs on 15 GB and no swap the kernel's OOM killer stopped
-# rustc (ZBook, 2026-12-02), so keep 6 GB for SolidCore and share the rest out.
+# Memory: the SolidCore kernel alone takes about 6 GB in rustc (measured), and engine and ui-egui
+# (400 000 lines each) take several GB too. On the ZBook (15 GB, no swap) 8 jobs ended with the
+# OOM killer stopping rustc and 4 jobs froze the machine (2026-12-02); 2 jobs ran through. So keep
+# 6 GB for SolidCore and give every other job 3 GB: 13 GB free → 2 jobs, 32 GB → 8.
 MEM_GB="$(awk '/^MemAvailable:/ {m=$2} /^SwapFree:/ {w=$2} END {print int((m+w)/1048576)}' /proc/meminfo 2>/dev/null || echo 8)"
-MAXJ=$(( (MEM_GB - 6) * 2 / 3 ))
+MAXJ=$(( (MEM_GB - 6) / 3 ))
 [ "$MAXJ" -lt 1 ] && MAXJ=1
 [ "$JOBS" -gt "$MAXJ" ] && JOBS="$MAXJ"
 [ "$MEM_GB" -lt 7 ] && echo "  figyelem: csak ~${MEM_GB} GB szabad memória; a SolidCore fordításához ~6 GB kell"

@@ -141,6 +141,7 @@ cell_grid
   remap_bodies: targets[0]
 gear
 fitting
+print_box
 sheet_base
   sketches: [1]
   remap_refs: sketch

@@ -938,6 +938,14 @@ pub(crate) fn primitive_label(key: &str) -> &str {
         "hole" => "ui.fitting_hole",
         "thread" => "ui.fitting_thread",
         "thread_length" => "ui.fitting_thread_length",
+        "size_x" => "ui.box_size_x",
+        "size_y" => "ui.box_size_y",
+        "size_z" => "ui.box_size_z",
+        "wall" => "ui.box_wall",
+        "split" => "ui.box_split",
+        "clearance" => "ui.box_clearance",
+        "hinge" => "ui.box_hinge",
+        "snaps" => "ui.box_snaps",
         _ => key,
     }
 }
@@ -1341,7 +1349,18 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, ui: &mut egui::Ui) -> boo
                     });
                 });
             }
-            if crate::dialogs::is_fitting(cmd) {
+            if *cmd == "solid.print_box" {
+                // the lid, the side it faces, the hinge's side, printed open (each choice's first
+                // the default)
+                form_row(ui, "ui.box_lid", |ui| {
+                    extra_segments(ui, &mut d.extra, "lid", &[("ui.box_hinged", "hinged"), ("ui.box_sliding", "sliding")])
+                });
+                form_row(ui, "ui.box_top", |ui| extra_segments(ui, &mut d.extra, "top", &[("Z", "z"), ("X", "x"), ("Y", "y")]));
+                form_row(ui, "ui.box_hinge_side", |ui| {
+                    extra_segments(ui, &mut d.extra, "hinge_side", &[("ui.box_long_side", "long"), ("ui.box_short_side", "short")])
+                });
+                extra_options(ui, "print_box_options", &mut d.extra, &[("ui.box_open", "open")]);
+            } else if crate::dialogs::is_fitting(cmd) {
                 // a flange's and a threaded end's sizes are their own: nothing to measure on a sheet
                 // a socket's diameter is the pipe's it goes over: inside first (its default)
                 let choices: &[(&str, &str)] = if *cmd == "fitting.socket" {

@@ -321,6 +321,17 @@ fitting
     Thread length = fitting.thread_length (Length)
     Collar width = fitting.width (Length)
   expressions: fitting.thickness, fitting.diameter, fitting.top, fitting.height, fitting.shift, fitting.branch, fitting.branch_length, fitting.branch_at, fitting.branch_angle, fitting.branch_offset, fitting.bend, fitting.angle, fitting.segments, fitting.straight, fitting.bore, fitting.pitch, fitting.holes, fitting.hole, fitting.thread_length, fitting.width, fitting.x, fitting.y, fitting.z
+print_box
+  inputs:
+    Size X = box.a (Length)
+    Size Y = box.b (Length)
+    Size Z = box.c (Length)
+    Wall = box.wall (Length)
+    Parting height = box.split (Length)
+    Clearance = box.gap (Length)
+    Hinge diameter = box.hinge (Length)
+    Press studs = box.snaps (Unitless)
+  expressions: box.a, box.b, box.c, box.wall, box.split, box.gap, box.hinge, box.snaps, box.x, box.y, box.z
 sheet_base
 sheet_contour
   inputs:

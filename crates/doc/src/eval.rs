@@ -8521,6 +8521,10 @@ fn feature_tools_with_constructor(
             Some(s) => Ok(unnamed(s.bodies()?)),
             None => Ok(Vec::new()),
         },
+        FeatureKind::PrintBox { .. } => match crate::print_box::spec(vals, &f.kind)? {
+            Some((base, s)) => Ok(unnamed(s.bodies(base)?)),
+            None => Ok(Vec::new()),
+        },
         FeatureKind::Gear {
             base,
             axis,
@@ -11745,6 +11749,12 @@ fn eval_feature_kind(
         | FeatureKind::Align { .. }
         | FeatureKind::Remove { .. } => more::eval(doc, vals, f, st, warning),
         FeatureKind::Sketch { plane, sketch } => eval_sketch(doc, vals, f, plane, sketch, st, warning, crate::project::LostNames::Fail),
+        // A box printed in one piece: the box and its lid, new bodies.
+        FeatureKind::PrintBox { .. } => {
+            let (mut constructor, mut to_body) = (None, None);
+            let tools = feature_tools_with_constructor(doc, vals, f, st, &mut constructor, &mut to_body, warning)?;
+            apply_traced(doc, st, f, tools, Operation::NewBody, &[])
+        }
         // A pipe fitting: its pieces, new bodies.
         FeatureKind::Fitting { .. } => {
             let (mut constructor, mut to_body) = (None, None);

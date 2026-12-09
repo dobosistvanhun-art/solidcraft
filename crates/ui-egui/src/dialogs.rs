@@ -1280,6 +1280,10 @@ impl Dialog {
                 },
                 vec![],
             ),
+            "solid.print_box" => Dialog::new(
+                Kind::Primitive { cmd: "solid.print_box", fields: print_box_fields(s), operation: 0, at: None, refs: Default::default() },
+                vec![],
+            ),
             "fitting.tee" | "fitting.cone" | "fitting.elbow" | "fitting.flange" | "fitting.socket" | "fitting.nipple" | "fitting.collar" => {
                 Dialog::new(
                     Kind::Primitive {
@@ -3069,6 +3073,7 @@ fn title(k: &Kind) -> &'static str {
             "solid.gear.sprocket" => "SPROCKET",
             "solid.gear.worm" => "WORM",
             "solid.gear.worm_wheel" => "WORM WHEEL",
+            "solid.print_box" => "ui.heading_print_box",
             "fitting.tee" => "ui.heading_fitting_tee",
             "fitting.cone" => "ui.heading_fitting_cone",
             "fitting.elbow" => "ui.heading_fitting_elbow",
@@ -7088,6 +7093,9 @@ fn dialog_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, S
                     "solid.box" => {
                         p.insert("corner".into(), box_corner(s, fields, point, normal));
                     }
+                    "solid.print_box" => {
+                        p.insert("base".into(), pt(point));
+                    }
                     "fitting.tee" | "fitting.cone" | "fitting.elbow" | "fitting.flange" | "fitting.socket" | "fitting.nipple" | "fitting.collar" => {
                         p.insert("base".into(), pt(point));
                         if let Some(n) = normal {
@@ -7118,7 +7126,15 @@ fn dialog_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, S
             } else {
                 crate::primitive_placement::params(s, cmd, &d.extra, &mut p);
             }
-            if is_fitting(cmd) {
+            if *cmd == "solid.print_box" {
+                // always new bodies: the box and its lid; empty fields take their defaults
+                p.retain(|_, v| v.as_str().is_none_or(|t| !t.trim().is_empty()));
+                for k in PRINT_BOX_CHOICES {
+                    if let Some(v) = d.extra.get(k) {
+                        p.insert(k.into(), v.clone());
+                    }
+                }
+            } else if is_fitting(cmd) {
                 // A fitting is always new bodies; its sizes are said on the outside, inside or middle.
                 p.retain(|_, v| v.as_str().is_none_or(|t| !t.trim().is_empty()));
                 if let Some(m) = d.extra.get("measured") {
@@ -8682,6 +8698,42 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                 solidcraft_engine::doc::fitting::Measured::Middle => "middle",
             };
             d.extra.insert("measured".into(), json!(m));
+            d
+        }
+        FeatureKind::PrintBox { base, size_x, size_y, size_z, lid, top, hinge_short, wall, split, clearance, hinge, snaps, open } => {
+            use solidcraft_engine::doc::{BoxLid, BoxTop};
+            let mut d = start("solid.print_box")?;
+            let e = |x: &Option<solidcraft_engine::doc::Expr>| x.as_ref().map(|v| v.to_string()).unwrap_or_default();
+            let fields = vec![
+                ("size_x", size_x.to_string()),
+                ("size_y", size_y.to_string()),
+                ("size_z", size_z.to_string()),
+                ("wall", wall.to_string()),
+                ("split", e(split)),
+                ("clearance", e(clearance)),
+                ("hinge", e(hinge)),
+                ("snaps", e(snaps)),
+            ];
+            d.kind = Kind::Primitive { cmd: "solid.print_box", fields, operation: 0, at: None, refs: Default::default() };
+            d.extra.insert("base".into(), pt_expr(base));
+            if *lid == BoxLid::Sliding {
+                d.extra.insert("lid".into(), json!("sliding"));
+            }
+            match top {
+                BoxTop::X => {
+                    d.extra.insert("top".into(), json!("x"));
+                }
+                BoxTop::Y => {
+                    d.extra.insert("top".into(), json!("y"));
+                }
+                BoxTop::Z => {}
+            }
+            if *hinge_short {
+                d.extra.insert("hinge_side".into(), json!("short"));
+            }
+            if *open {
+                d.extra.insert("open".into(), json!(true));
+            }
             d
         }
         FeatureKind::Sphere { center, radius, operation } => {
@@ -10583,6 +10635,25 @@ fn standard_extras(cmd: &str, size: &str) -> Option<serde_json::Map<String, Valu
 }
 
 /// A new fitting dialog's fields, in the order they show.
+/// The choices a Box with Lid's dialog keeps in its extra parameters, sent as they are.
+pub(crate) const PRINT_BOX_CHOICES: [&str; 4] = ["lid", "top", "hinge_side", "open"];
+
+/// A new Box with Lid's fields: its outside sizes, the wall, and the hinge's and studs' sizes
+/// (an empty parting height: half the box).
+fn print_box_fields(s: &Session) -> Vec<(&'static str, String)> {
+    let l = |v: &str| length_default(s, v);
+    vec![
+        ("size_x", l("100")),
+        ("size_y", l("60")),
+        ("size_z", l("40")),
+        ("wall", l("2.4")),
+        ("split", String::new()),
+        ("clearance", l("0.4")),
+        ("hinge", l("6")),
+        ("snaps", "1".into()),
+    ]
+}
+
 fn fitting_fields(s: &Session, id: &str) -> Vec<(&'static str, String)> {
     let l = |v: &str| length_default(s, v);
     match id {

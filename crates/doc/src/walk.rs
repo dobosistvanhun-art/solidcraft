@@ -70,6 +70,8 @@ impl Walk for crate::document::RailFit {}
 impl Walk for crate::document::CoilSection {}
 impl Walk for crate::document::GearType {}
 impl Walk for crate::document::FittingType {}
+impl Walk for crate::document::BoxLid {}
+impl Walk for crate::document::BoxTop {}
 impl Walk for crate::fitting::Measured {}
 impl Walk for crate::document::ThinSide {}
 impl Walk for crate::document::PickedPlacement {}

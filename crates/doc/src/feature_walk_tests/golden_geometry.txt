@@ -141,6 +141,9 @@ gear
 fitting
   moves: axis[0], axis[2], base[0], base[1], base[2]
   placement: fitting.x, fitting.y, fitting.z
+print_box
+  moves: base[0], base[1], base[2]
+  placement: box.x, box.y, box.z
 sheet_base
   profiles: 1 all
 sheet_contour

@@ -309,6 +309,7 @@ pub(crate) fn icon_of(k: &FeatureKind) -> &'static str {
         FeatureKind::Fitting { fitting: solidcraft_engine::doc::FittingType::Nipple, .. } => "thread",
         FeatureKind::Fitting { fitting: solidcraft_engine::doc::FittingType::Collar, .. } => "lip",
         FeatureKind::Fitting { .. } => "pipe",
+        FeatureKind::PrintBox { .. } => "box",
         FeatureKind::SheetPerforate { .. } => "perforate",
         FeatureKind::CellGrid { .. } => "perforate",
         FeatureKind::BoundaryFill { .. } => "boundary_fill",

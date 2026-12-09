@@ -26,7 +26,7 @@ fn keys(cmd: &str) -> &'static [&'static str] {
     match cmd {
         "solid.box" => &["corner", "center"],
         "solid.cylinder" | "solid.cone" | "fitting.tee" | "fitting.cone" | "fitting.elbow" | "fitting.flange" | "fitting.socket"
-        | "fitting.nipple" | "fitting.collar" => &["base"],
+        | "fitting.nipple" | "fitting.collar" | "solid.print_box" => &["base"],
         "solid.sphere" | "solid.torus" => &["center"],
         _ => &[],
     }

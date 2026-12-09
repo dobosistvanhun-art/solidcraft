@@ -1808,6 +1808,52 @@ pub enum FeatureKind {
         #[walk(length = "Collar width")]
         width: Option<Expr>,
     },
+    /// A box with a lid, printed in one piece (`crate::print_box`): its outside sizes along the
+    /// world X, Y and Z from `base` (its lowest corner), the lid on the side facing `top`; a lid
+    /// hinged on a long or short side (a print-in-place knuckle hinge and press studs that keep
+    /// it shut) or sliding in grooves. Two bodies: the box and its lid.
+    PrintBox {
+        #[serde(with = "point_expr")]
+        #[walk(placement)]
+        base: PointExpr,
+        #[walk(length = "Size X")]
+        size_x: Expr,
+        #[walk(length = "Size Y")]
+        size_y: Expr,
+        #[walk(length = "Size Z")]
+        size_z: Expr,
+        #[serde(default)]
+        lid: BoxLid,
+        /// The world axis the lid faces (its positive side).
+        #[serde(default)]
+        top: BoxTop,
+        /// The hinge (a sliding lid: the way it slides) along the box's shorter side, not its longer.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hinge_short: bool,
+        #[walk(length = "Wall")]
+        wall: Expr,
+        /// A hinged lid: the height of the parting line above the bottom (default: half the box,
+        /// the lid then laid open lies flat on the bed).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Parting height")]
+        split: Option<Expr>,
+        /// The gap between parts that move (default 0.4 mm).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Clearance")]
+        clearance: Option<Expr>,
+        /// The hinge knuckles' diameter (default 6 mm).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Hinge diameter")]
+        hinge: Option<Expr>,
+        /// How many press studs hold a hinged lid shut (default 1; a sliding lid: its one detent).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(unitless = "Press studs")]
+        snaps: Option<Expr>,
+        /// The lid laid open for printing (a hinged one turned over on its hinge, a sliding one
+        /// beside the box), not closed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        open: bool,
+    },
     /// Sheet metal base flange: a sheet from a closed profile (thickness from the rule).
     SheetBase {
         sketch: SketchId,
@@ -2988,6 +3034,27 @@ fn loft_crown_is_plain(c: &[f64; 2]) -> bool {
     c.iter().all(|v| *v == 0.0)
 }
 
+/// A PrintBox's lid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoxLid {
+    /// Hinged on a side, held shut by press studs.
+    #[default]
+    Hinged,
+    /// Sliding in grooves of the walls, out at one end.
+    Sliding,
+}
+
+/// The world axis a PrintBox's lid faces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoxTop {
+    X,
+    Y,
+    #[default]
+    Z,
+}
+
 /// What a Fitting feature makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -3318,6 +3385,7 @@ impl FeatureKind {
             FeatureKind::CellGrid { .. } => "CellGridFeature",
             FeatureKind::Gear { .. } => "GearFeature",
             FeatureKind::Fitting { .. } => "FittingFeature",
+            FeatureKind::PrintBox { .. } => "PrintBoxFeature",
             FeatureKind::Rib { web: false, .. } => "RibFeature",
             FeatureKind::Rib { .. } => "WebFeature",
             FeatureKind::ReplaceFace { .. } => "ReplaceFaceFeature",
@@ -3391,6 +3459,7 @@ impl FeatureKind {
             FeatureKind::CellGrid { .. } => "cell_grid",
             FeatureKind::Gear { .. } => "gear",
             FeatureKind::Fitting { .. } => "fitting",
+            FeatureKind::PrintBox { .. } => "print_box",
             FeatureKind::SheetBase { .. } => "sheet_base",
             FeatureKind::SheetContour { .. } => "sheet_contour",
             FeatureKind::SheetFlange { .. } => "sheet_flange",
@@ -3586,6 +3655,8 @@ impl FeatureKind {
             FeatureKind::Fitting { fitting: FittingType::Nipple, .. } => "Nipple",
             FeatureKind::Fitting { fitting: FittingType::Collar, .. } => "Collar",
             FeatureKind::Fitting { .. } => "Tee",
+            FeatureKind::PrintBox { lid: BoxLid::Sliding, .. } => "SlidingBox",
+            FeatureKind::PrintBox { .. } => "HingedBox",
             FeatureKind::Rib { web: false, .. } => "Rib",
             FeatureKind::Rib { .. } => "Web",
             FeatureKind::ReplaceFace { .. } => "ReplaceFace",

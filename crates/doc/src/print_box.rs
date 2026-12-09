@@ -30,6 +30,8 @@ use crate::{DocError, Result};
 pub const CLEARANCE: f64 = 0.4;
 /// The default knuckle diameter, mm.
 pub const HINGE: f64 = 6.0;
+/// The lid's wall left between its edge and a press stud's hole, mm.
+pub const STUD_EDGE: f64 = 2.0;
 
 /// A box worked out from its feature's values.
 #[derive(Clone, Debug, PartialEq)]
@@ -234,9 +236,10 @@ fn hinged(s: &Spec, f: &Frame) -> Result<Vec<Body>> {
     // the lid's wall below the rebate, and the box's lip: halves of the wall less the gap
     let to = (t - g) / 2.0;
     let (a, sh) = stud(g);
-    // a stud's centre above the parting: its hole clear of the lid's edge
-    let zc = p + 2.0 * g + a + 0.4;
-    let lip = if s.snaps > 0 { 2.0 * g + 2.0 * a + 0.8 } else { 3.0 };
+    // a stud's centre above the parting: its hole STUD_EDGE above the lid's edge, the lip
+    // 0.4 mm above the stud
+    let zc = p + g + STUD_EDGE + a + g;
+    let lip = if s.snaps > 0 { zc - p + a + 0.4 } else { 3.0 };
     if p < t + 1.5 {
         return bad(format!("the parting height must be at least {:.1} mm (the wall and 1.5 mm)", t + 1.5));
     }

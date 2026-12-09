@@ -14,6 +14,7 @@
 //!   out over the open end, flush with the top; a cap on the open end's wall clicks into a hole
 //!   in the lid.
 
+use solidcraft_geom::prelude::*;
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
@@ -153,6 +154,54 @@ impl Spec {
         let m = placement(&f, base);
         local.iter().map(|b| Ok(kernel::transform_matrix(b, m)?)).collect()
     }
+}
+
+/// Each face's name in a box's or lid's body (`part`: `box` or `lid`), so that a sketch on it
+/// (text on the lid) stays attached through every rebuild. A flat face is named by the way it
+/// faces and its place among the faces facing that way, outermost first (`lid_pz0` is the lid's
+/// top); pieces on one plane, and curved faces, are told apart by their order in the body.
+pub(crate) fn roles(part: &str, body: &Body) -> Vec<Vec<String>> {
+    let n = body.face_count();
+    // (direction label, offset along it) of each flat face
+    let flat: Vec<Option<(String, f64)>> = (0..n)
+        .map(|i| {
+            let plane = body.planar_face(i)?;
+            let k = plane.normal();
+            let axes = [(k.x, "x"), (k.y, "y"), (k.z, "z")];
+            let label = axes.iter().find_map(|(c, a)| {
+                if (*c - 1.0).abs() < 1e-9 {
+                    Some(format!("p{a}"))
+                } else if (*c + 1.0).abs() < 1e-9 {
+                    Some(format!("n{a}"))
+                } else {
+                    None
+                }
+            })?;
+            Some((label, plane.origin.dot(k)))
+        })
+        .collect();
+    let mut names = vec![String::new(); n];
+    for i in 0..n {
+        let Some((label, offset)) = &flat[i] else {
+            // the curved faces before this one
+            let curved = flat[..i].iter().filter(|f| f.is_none()).count();
+            names[i] = format!("{part}_c{curved}");
+            continue;
+        };
+        let same: Vec<f64> = flat.iter().flatten().filter(|(l, _)| l == label).map(|(_, o)| *o).collect();
+        let mut planes: Vec<f64> = Vec::new();
+        for o in same {
+            if !planes.iter().any(|p| (p - o).abs() < 1e-6) {
+                planes.push(o);
+            }
+        }
+        planes.sort_by(|a, b| b.total_cmp(a));
+        let rank = planes.iter().position(|p| (p - offset).abs() < 1e-6).unwrap_or(0);
+        // the pieces on this plane before this one
+        let piece = (0..i).filter(|j| flat[*j].as_ref().is_some_and(|(l, o)| l == label && (o - offset).abs() < 1e-6)).count();
+        names[i] = if piece == 0 { format!("{part}_{label}{rank}") } else { format!("{part}_{label}{rank}_{piece}") };
+    }
+    names.into_iter().map(|n| vec![n]).collect()
 }
 
 /// The matrix (row vectors) from the box's frame to the world.

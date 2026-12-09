@@ -108,3 +108,39 @@ fn a_box_too_small_for_its_wall_is_refused() {
     let e = s.execute("solid.print_box", &json!({"size_x": 5, "size_y": 30, "size_z": 30})).err().map(|e| e.to_string()).unwrap_or_default();
     assert!(e.contains("size"), "{e}");
 }
+
+/// Text can be drawn on the box: a sketch on the lid's top face stays attached (each face of the
+/// box and the lid has a name), its letters cut into the lid, and still into its top when the box
+/// is made taller and longer. (Sketching on a box's face used to be refused: "this face can't
+/// keep an attachment".)
+#[test]
+fn text_on_the_lid_stays_on_it() {
+    let lid_volume = |s: &mut Session| measure(s, "Body2").0;
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "h", "expression": "40 mm"}));
+    run(&mut s, "parameters.add", json!({"name": "a", "expression": "100 mm"}));
+    run(&mut s, "solid.print_box", json!({"size_x": "a", "size_y": 60, "size_z": "h"}));
+    let plain = lid_volume(&mut s);
+    run(&mut s, "sketch.create", json!({"plane": {"face": [50, 30, 40]}}));
+    run(&mut s, "sketch.text", json!({"text": "DEVILS", "at": [10, 20], "height": 10}));
+    run(&mut s, "sketch.finish", json!({}));
+    let id = run(&mut s, "solid.extrude", json!({"distance": -1, "operation": "cut"}))["feature"].as_u64().unwrap_or(0);
+    let letters = plain - lid_volume(&mut s);
+    assert!(letters > 100.0, "the letters cut into the lid: {letters} mm³");
+    run(&mut s, "parameters.change", json!({"name": "h", "expression": "55 mm"}));
+    run(&mut s, "parameters.change", json!({"name": "a", "expression": "120 mm"}));
+    assert!(s.model.result(id).is_some_and(|r| r.error.is_none()), "the cut still works");
+    let mut fresh = Session::default();
+    run(&mut fresh, "solid.print_box", json!({"size_x": 120, "size_y": 60, "size_z": 55}));
+    let taken = measure(&mut fresh, "Body2").0 - lid_volume(&mut s);
+    assert!((taken - letters).abs() < 0.01, "the same letters in the taller lid's top: {taken} against {letters} mm³");
+    // the box's side too
+    let mut s = Session::default();
+    run(&mut s, "solid.print_box", json!({"size_x": 100, "size_y": 60, "size_z": 40}));
+    let plain = measure(&mut s, "Body1").0;
+    run(&mut s, "sketch.create", json!({"plane": {"face": [50, 0, 8]}}));
+    run(&mut s, "sketch.text", json!({"text": "MC", "at": [0, 0], "height": 8}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": -0.6, "operation": "cut"}));
+    assert!(measure(&mut s, "Body1").0 < plain - 10.0, "letters cut into the box's front");
+}

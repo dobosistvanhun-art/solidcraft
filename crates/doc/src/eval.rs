@@ -8521,8 +8521,17 @@ fn feature_tools_with_constructor(
             Some(s) => Ok(unnamed(s.bodies()?)),
             None => Ok(Vec::new()),
         },
+        // the box and its lid, each face named (a sketch on the lid's top stays on it)
         FeatureKind::PrintBox { .. } => match crate::print_box::spec(vals, &f.kind)? {
-            Some((base, s)) => Ok(unnamed(s.bodies(base)?)),
+            Some((base, s)) => Ok(s
+                .bodies(base)?
+                .into_iter()
+                .zip(["box", "lid"])
+                .map(|(b, part)| {
+                    let roles = crate::print_box::roles(part, &b);
+                    Traced::made(b, Some(roles))
+                })
+                .collect()),
             None => Ok(Vec::new()),
         },
         FeatureKind::Gear {

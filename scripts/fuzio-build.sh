@@ -90,13 +90,18 @@ MAXJ=$(( (MEM_GB - 6) / 3 ))
 [ "$JOBS" -gt "$MAXJ" ] && JOBS="$MAXJ"
 [ "$MEM_GB" -lt 7 ] && echo "  figyelem: csak ~${MEM_GB} GB szabad memória; a SolidCore fordításához ~6 GB kell"
 echo "  párhuzamos feladatok: $JOBS (szabad memória ~${MEM_GB} GB)"
-RUSTFLAGS="-C target-cpu=$CPU ${RUSTFLAGS:-}" nice cargo build --profile fuzio -j "$JOBS" -p solidcraft --features mimalloc
+# A solidcraft-cli is kell: az AI-panel (Asszisztens) ügynöke ezen át éri el a nyitott tervet (MCP), és az
+# alkalmazás mellett keresi.
+RUSTFLAGS="-C target-cpu=$CPU ${RUSTFLAGS:-}" nice cargo build --profile fuzio -j "$JOBS" -p solidcraft -p solidcraft-cli \
+    --features solidcraft/mimalloc,solidcraft-cli/mimalloc
 
 echo "==> Csomag"
 rm -rf "$OUT/pkg"
 mkdir -p "$OUT/pkg/solidcraft"
 cp target/fuzio/solidcraft "$OUT/pkg/solidcraft/solidcraft"
 strip "$OUT/pkg/solidcraft/solidcraft" || true
+cp target/fuzio/solidcraft-cli "$OUT/pkg/solidcraft/solidcraft-cli"
+strip "$OUT/pkg/solidcraft/solidcraft-cli" || true
 # Az alkalmazásazonosító a főágban változhat (ai.storyteller → io.tangencylabs), ezért név szerint nem kötjük.
 ICON=""
 for size in 256x256 512x512 128x128; do

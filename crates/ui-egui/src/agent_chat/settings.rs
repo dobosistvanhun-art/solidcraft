@@ -753,6 +753,25 @@ fn mcp_section(app: &mut SolveApp, ui: &mut egui::Ui) {
             solidcraft_ui_registry::publish_handle("prefs:mcp_compact", response.rect.center());
             ui_kit::help_icon(ui, tr("ui.mcp_compact_note"));
         });
+        save_folder(app, ui);
+    });
+}
+
+/// The chat agent's save folder: where it may save, open and export files besides its own
+/// working folder ([`super::allowed_folders`]). Takes effect when the agent next connects.
+fn save_folder(app: &mut SolveApp, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.label(tr("ui.ai_save_folder"));
+        let (_, response) = ui_kit::text_field_reserving(ui, &mut app.preferences.agent_save_folder, tr("ui.ai_save_folder_hint"), 120.0);
+        solidcraft_ui_registry::publish_handle("prefs:agent_save_folder", response.rect.center());
+        if ui.button(tr("ui.ai_save_folder_pick")).clicked() {
+            app.pick_folder(|app, folder| {
+                if let Some(folder) = folder {
+                    app.preferences.agent_save_folder = folder;
+                }
+            });
+        }
+        ui_kit::help_icon(ui, tr("ui.ai_save_folder_note"));
     });
 }
 

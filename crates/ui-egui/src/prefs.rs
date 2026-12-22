@@ -1852,6 +1852,10 @@ preference_settings! {
     /// `inspect_design` summarises sketches and tool JSON is not pretty-printed. Off: as always.
     /// The server asks once per agent session (`mcp.options`), so a change applies to the next one.
     mcp_compact: bool = false, PAGE_ASSISTANT;
+    /// A folder of the user's own where the chat's agent may save, open and export files, besides
+    /// the chat's working folder (empty: only the working folder). Passed to its MCP server as
+    /// `--allow-path`.
+    agent_save_folder: String = String::new(), PAGE_ASSISTANT;
 
     // ---- Sketch / selection modifier bindings (classic defaults; alternate mapping is opt-in) ----
     /// Modifier that suppresses sketch auto-snap while drawing or dragging a sketch point.

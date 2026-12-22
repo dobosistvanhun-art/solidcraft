@@ -181,6 +181,9 @@ pub fn is_bridge_tool(title: &str, kind: Option<&str>) -> bool {
 pub struct McpBridge {
     pub cli: std::path::PathBuf,
     pub port: u16,
+    /// Folders the agent's file commands may use (`--allow-path`): the chat's working folder and
+    /// the user's save folder, when one is set.
+    pub allow: Vec<std::path::PathBuf>,
 }
 
 impl McpBridge {
@@ -188,15 +191,25 @@ impl McpBridge {
         json!({
             "name": BRIDGE_NAME,
             "command": self.cli.to_string_lossy(),
-            "args": ["mcp", "--connect", format!("127.0.0.1:{}", self.port)],
+            "args": self.args(),
             "env": [],
         })
     }
 
+    /// The CLI's arguments: `mcp --connect 127.0.0.1:PORT`, then `--allow-path DIR` for each folder.
+    pub fn args(&self) -> Vec<String> {
+        let mut a = vec!["mcp".to_string(), "--connect".to_string(), format!("127.0.0.1:{}", self.port)];
+        for dir in &self.allow {
+            a.push("--allow-path".into());
+            a.push(dir.to_string_lossy().into_owned());
+        }
+        a
+    }
+
     /// The same bridge for an agent inside WSL: the CLI as WSL sees it. It still runs on the
-    /// Windows side (WSL starts Windows programs itself), so the port is the same.
+    /// Windows side (WSL starts Windows programs itself), so the port and the folders are the same.
     pub fn in_wsl(&self) -> McpBridge {
-        McpBridge { cli: wsl_path(&self.cli), port: self.port }
+        McpBridge { cli: wsl_path(&self.cli), port: self.port, allow: self.allow.clone() }
     }
 }
 
@@ -784,8 +797,29 @@ mod tests {
     }
 
     #[test]
+    fn the_bridge_allows_the_working_folder_and_the_save_folder_by_name_never_any_path() {
+        let b = McpBridge {
+            cli: "/opt/solidcraft/solidcraft-cli".into(),
+            port: 41234,
+            allow: vec!["/home/u/.local/share/solidcraft/agent-chat/work".into(), "/mnt/tarhely/SolidCraft".into()],
+        };
+        let want = json!([
+            "mcp",
+            "--connect",
+            "127.0.0.1:41234",
+            "--allow-path",
+            "/home/u/.local/share/solidcraft/agent-chat/work",
+            "--allow-path",
+            "/mnt/tarhely/SolidCraft"
+        ]);
+        assert_eq!(b.to_json()["args"], want);
+        assert_eq!(b.in_wsl().to_json()["args"], want);
+        assert!(!b.to_json().to_string().contains("allow-any-path"));
+    }
+
+    #[test]
     fn the_session_gets_the_bridged_mcp_server_without_a_token_or_any_path() {
-        let b = McpBridge { cli: "/opt/solidcraft/solidcraft-cli".into(), port: 41234 };
+        let b = McpBridge { cli: "/opt/solidcraft/solidcraft-cli".into(), port: 41234, allow: vec![] };
         let p = session_new_params(std::path::Path::new("/home/u/designs"), Some(&b), &json!({}), SYSTEM_NOTE);
         let s = &p["mcpServers"][0];
         assert_eq!(s["name"], BRIDGE_NAME);
@@ -863,7 +897,7 @@ mod tests {
         assert_eq!(wsl("/home/u/designs"), "/home/u/designs");
         assert_eq!(wsl(r"\\server\share\x"), r"\\server\share\x");
 
-        let b = McpBridge { cli: r"C:\Program Files\SolidCraft\solidcraft-cli.exe".into(), port: 41234 };
+        let b = McpBridge { cli: r"C:\Program Files\SolidCraft\solidcraft-cli.exe".into(), port: 41234, allow: vec![] };
         let p = session_new_params(&wsl_path(std::path::Path::new(r"C:\Users\u\work")), Some(&b.in_wsl()), &json!({}), SYSTEM_NOTE);
         assert_eq!(p["cwd"], "/mnt/c/Users/u/work");
         assert_eq!(p["mcpServers"][0]["command"], "/mnt/c/Program Files/SolidCraft/solidcraft-cli.exe");

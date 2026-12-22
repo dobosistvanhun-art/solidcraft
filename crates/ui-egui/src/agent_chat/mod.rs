@@ -1222,6 +1222,29 @@ fn working_dir() -> std::path::PathBuf {
     d
 }
 
+/// The folders the agent's file commands may use: the working folder, and the user's save folder
+/// (Preferences › AI) when it is set and exists. `~` stands for the home folder; links are
+/// resolved, so a folder reached through one (such as a linked data disk) is allowed by its real
+/// path, which is the one the file commands compare.
+fn allowed_folders(save_folder: &str) -> Vec<std::path::PathBuf> {
+    let mut out = vec![working_dir()];
+    let s = save_folder.trim();
+    if s.is_empty() {
+        return out;
+    }
+    let path = match (s.strip_prefix("~/").or(if s == "~" { Some("") } else { None }), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
+        _ => std::path::PathBuf::from(s),
+    };
+    if let Ok(real) = std::fs::canonicalize(&path)
+        && real.is_dir()
+        && !out.contains(&real)
+    {
+        out.push(real);
+    }
+    out
+}
+
 /// Start the agent: the chat's control endpoint for its MCP bridge if needed, the process.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn connect(app: &mut SolveApp, ctx: &egui::Context) {
@@ -1271,7 +1294,9 @@ pub fn connect(app: &mut SolveApp, ctx: &egui::Context) {
     if let Some(hint) = entry.problem_hint() {
         chat.notice(hint, true);
     }
-    let bridge = cli.zip(chat.tools_port).map(|(cli, port)| acp::McpBridge { cli, port });
+    let allow = allowed_folders(&app.preferences.agent_save_folder);
+    let chat = &mut app.agent_chat;
+    let bridge = cli.zip(chat.tools_port).map(|(cli, port)| acp::McpBridge { cli, port, allow });
     chat.tools_available = Some(bridge.is_some());
     chat.tools_bridged = bridge.is_some();
     let wake = ctx.clone();
@@ -2338,7 +2363,8 @@ fn pump_tools(app: &mut SolveApp) {
         if let Some(o) = req.params.as_object_mut()
             && !o.contains_key("allow_paths")
         {
-            o.insert("allow_paths".into(), json!([working_dir().to_string_lossy()]));
+            let dirs: Vec<String> = allowed_folders(&app.preferences.agent_save_folder).iter().map(|d| d.to_string_lossy().into_owned()).collect();
+            o.insert("allow_paths".into(), json!(dirs));
         }
         let undo_left = undo_len.saturating_sub(turn.start_undo.get::<UndoMark>().map_or(0, |m| m.depth));
         // The permission mode (the agent's own, else the global one) and "always allow" answers.

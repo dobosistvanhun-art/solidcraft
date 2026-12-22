@@ -1,0 +1,14 @@
+{
+  "en": {
+    "ui.ai_save_folder": "Agent's save folder",
+    "ui.ai_save_folder_hint": "e.g. ~/Documents/SolidCraft",
+    "ui.ai_save_folder_note": "The chat's agent may save, open and export files in this folder, besides its own working folder. Takes effect the next time the agent connects. Empty: only the working folder.",
+    "ui.ai_save_folder_pick": "Choose…"
+  },
+  "hu": {
+    "ui.ai_save_folder": "Az ügynök mentési mappája",
+    "ui.ai_save_folder_hint": "pl. ~/Tárhely/SolidCraft",
+    "ui.ai_save_folder_note": "Az AI-panel ügynöke ebbe a mappába is menthet, innen nyithat meg és ide exportálhat fájlokat, a saját munkamappáján kívül. Az ügynök következő csatlakozásakor lép életbe. Üresen: csak a munkamappa.",
+    "ui.ai_save_folder_pick": "Tallózás…"
+  }
+}

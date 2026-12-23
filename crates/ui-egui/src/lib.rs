@@ -2508,7 +2508,9 @@ impl SolveApp {
         // The picked drawing is placed (position and scale, previewed) before OK adds it.
         if let Some(ext) = id.strip_prefix("sketch.insert_").filter(|e| matches!(*e, "dxf" | "svg")) {
             let command = id.to_string();
-            self.pick_open_for(&[ext], move |app, path| {
+            // DXF also takes TRUMPF GEO parts and TruTops sheet programs (their shape).
+            let extensions: &[&str] = if ext == "dxf" { &["dxf", "geo", "tmt"] } else { &["svg"] };
+            self.pick_open_for(extensions, move |app, path| {
                 if let Some(path) = path {
                     dialogs_insert_drawing::open(app, &command, path);
                 }

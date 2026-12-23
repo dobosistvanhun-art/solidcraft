@@ -457,7 +457,7 @@ mod tests {
         h.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
         for (command, want) in [
             ("sketch.insert_svg", vec!["svg"]),
-            ("sketch.insert_dxf", vec!["dxf"]),
+            ("sketch.insert_dxf", vec!["dxf", "geo", "tmt"]),
             ("file.insert_step", vec![]),
             ("canvas.insert", vec!["png", "jpg", "jpeg", "svg"]),
             ("canvas.decal", vec!["png", "jpg", "jpeg", "svg"]),

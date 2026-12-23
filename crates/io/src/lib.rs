@@ -59,6 +59,7 @@ pub mod test_support {
     pub use crate::dxf_out::{DxfEntity, DxfLayer, legacy_dxf_baseline};
 }
 mod threemf;
+mod trumpf_geo;
 pub mod urdf;
 pub mod vfs;
 
@@ -80,6 +81,7 @@ pub use pat::{PatImportOptions, PatUnits, read_pat};
 pub use safe_write::{backup_path, write_atomic};
 pub use sketch2d::{Geom2, MAX_DRAWING_BYTES};
 pub use svg::{CurveWarning, SvgDrawing, decode_svg, read_svg, read_svg_drawing, svg_nothing_to_import, svg_sheet};
+pub use trumpf_geo::{GeoContour, GeoEntity, geo_to_dxf, is_trumpf_geo_path, looks_like_trumpf_geo, read_trumpf_geo};
 mod gltf_in;
 pub use gltf_in::{GltfImport, Loader, MeshPlan, PlanPlace, glb_container, is_gltf_path, read_gltf};
 mod kicad_in;

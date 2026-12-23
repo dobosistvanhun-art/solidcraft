@@ -37,7 +37,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("sketch_dxf")
         .contract(&INSERT_DXF_CONTRACT)
         .output(output_schema_for::<DrawingInserted>)
-        .params(concat!("path | text: ASCII DXF (blocks expanded); at?: [x,y] offset, scale? | width? | height?: mm, the size of the drawn geometry's bounds before rotation, aspect kept (win over scale); angle?: degrees, about the drawing's origin (or its centre); align?: \"origin\" (default: `at` is where the file's origin goes) | \"center\" (`at` is where the drawing's middle goes and it turns and scales about it); tolerance?: mm within which ends join (default 0.0001); fixed?: bool (a Fix constraint on every point the drawing adds, as sketch.constraint.fix puts one; a circle's or ellipse's radius stays free; default false); plane?: (when no sketch is active, a new sketch on it; default XY)", created_doc!())),
+        .params(concat!("path | text: ASCII DXF (blocks expanded), or a TRUMPF GEO part / TruTops TMT sheet program (its shape); at?: [x,y] offset, scale? | width? | height?: mm, the size of the drawn geometry's bounds before rotation, aspect kept (win over scale); angle?: degrees, about the drawing's origin (or its centre); align?: \"origin\" (default: `at` is where the file's origin goes) | \"center\" (`at` is where the drawing's middle goes and it turns and scales about it); tolerance?: mm within which ends join (default 0.0001); fixed?: bool (a Fix constraint on every point the drawing adds, as sketch.constraint.fix puts one; a circle's or ellipse's radius stays free; default false); plane?: (when no sketch is active, a new sketch on it; default XY)", created_doc!())),
     CommandSpec::new("sketch.insert_svg", "Insert SVG", crate::checked!("sketch.insert_svg", insert_svg))
         .at("SKETCH", "INSERT")
         .icon("svg")
@@ -67,7 +67,7 @@ pub static COMMANDS: &[CommandSpec] = &[
 /// The sketch import command for a drawing file name, regardless of extension case.
 pub fn drawing_import_command(path: &str) -> Option<&'static str> {
     let ext = std::path::Path::new(path).extension()?.to_str()?;
-    if ext.eq_ignore_ascii_case("dxf") {
+    if ext.eq_ignore_ascii_case("dxf") || ext.eq_ignore_ascii_case("geo") || ext.eq_ignore_ascii_case("tmt") {
         Some("sketch.insert_dxf")
     } else if ext.eq_ignore_ascii_case("svg") {
         Some("sketch.insert_svg")
@@ -88,7 +88,13 @@ fn source_text(p: &Value, cmd: &str, svg: bool) -> Result<String> {
     if svg {
         return solidcraft_io::decode_svg(&bytes).map_err(|e| drawing_error(p, svg, e.to_string()));
     }
-    Ok(String::from_utf8_lossy(&bytes).to_string())
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    // A TRUMPF GEO part or TruTops sheet program comes in as the DXF of its shape (cut contours
+    // on GEO_CUT, marking / engraving / bend lines on GEO_MARK).
+    if solidcraft_io::is_trumpf_geo_path(path) || solidcraft_io::looks_like_trumpf_geo(&text) {
+        return solidcraft_io::geo_to_dxf(&text).map_err(|e| drawing_error(p, svg, e.to_string()));
+    }
+    Ok(text)
 }
 
 /// A problem with the drawing file's contents (not with the command's parameters), named after
@@ -261,7 +267,7 @@ fn drawing_box((lo, hi): (Vec2, Vec2)) -> DrawingBox {
 /// How big a drawing is in its own file, to size it before it is inserted.
 fn drawing_bounds(_s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "sketch.drawing_bounds";
-    let name_is_dxf = str_(p, "path").is_some_and(|x| x.to_ascii_lowercase().ends_with(".dxf"));
+    let name_is_dxf = str_(p, "path").is_some_and(|x| x.to_ascii_lowercase().ends_with(".dxf") || solidcraft_io::is_trumpf_geo_path(x));
     let svg = match str_(p, "format") {
         Some(f) => !f.eq_ignore_ascii_case("dxf"),
         None => !name_is_dxf,

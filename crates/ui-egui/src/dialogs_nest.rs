@@ -252,7 +252,7 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, k: &mut NestUi) -> bool {
                 }
             });
             if ui_kit::button(ui, solidcraft_ui_text::tr_label("Import DXF…"), ui_kit::Button::Normal).clicked() {
-                app.pick_open_command("nest.import_dxf", json!({"split": k.split}), &["dxf"]);
+                app.pick_open_command("nest.import_dxf", json!({"split": k.split}), &["dxf", "geo", "tmt"]);
             }
         });
         ui_kit::checkbox(ui, "Each contour a part", &mut k.split);
